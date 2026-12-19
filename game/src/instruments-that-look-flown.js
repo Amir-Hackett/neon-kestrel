@@ -268,7 +268,7 @@ export function createInstruments() {
   function draw(g, w, world) {
     const jet = world.jet;
     const onApproach = jet.gearDown && jet.speed > FLIGHT.stall + 8;
-    const advice = onApproach ? 'GEAR DOWN' : cornerAdvice(jet.speed);
+    const advice = onApproach ? 'GEAR DOWN' : world.condition.fuelOut ? (jet.speed < FLIGHT.stall + 8 ? 'STALL: NOSE DOWN' : 'GLIDING') : cornerAdvice(jet.speed);
     const mid = w / 2;
     coaming(g, w);
     speedGauge(g, 96, 716, 70, world);

@@ -66,10 +66,10 @@ export const landingWorth = (condition) => 200 + Math.round(fuelShare(condition)
 export function previewDecision(condition, body, missionWon) {
   const worth = landingWorth(condition);
   const seconds = Math.round(condition.fuel / burnRate(body.throttle, body.burner, condition.hull));
-  if (condition.fuelOut) return `TANKS DRY: GLIDE ${blocksFromRooftop(body.pos)} BLOCKS TO THE ROOFTOP`;
+  if (condition.fuelOut) return `GLIDE ${blocksFromRooftop(body.pos)} BLOCKS TO THE ROOF`;
   if (missionWon) return `LAND NOW: +${worth}, FUEL SAVED`;
-  if (isBingo(condition, body)) return `BINGO FUEL: LAND NOW OR GLIDE IN ${seconds}s`;
+  if (isBingo(condition, body)) return `LOW FUEL: LAND, OR GLIDE IN ${seconds}s`;
   if (body.burner) return `BURNER: TANKS DRY IN ${seconds}s`;
-  if (condition.hull < HULL.leaks) return 'TANK LEAKING: THE ROOFTOP CAN PATCH IT';
+  if (condition.hull < HULL.leaks) return 'TANK LEAKING: LAND TO PATCH IT';
   return '';
 }

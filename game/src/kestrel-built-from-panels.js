@@ -129,7 +129,7 @@ function buildCanards(m) {
   m.bothSides((s) => m.blade([s * 1.2, 0.36, -5.7], [s * 1.2, 0.36, -4.1], [s * 3.3, 0.36, -4.0], [s * 3.3, 0.36, -3.2], 0.16, 0.08, [{ to: 0.7, colour: PAINT.slateLight }, { to: 1, colour: PAINT.cream }]));
 }
 
-/** Two large round engines, low at the back, glowing teal inside dark petals. */
+/** Two large round engines, low at the back, inside dark petals. */
 function buildEngines(m) {
   m.bothSides((s) => {
     const x = s * 1.36;
@@ -137,10 +137,20 @@ function buildEngines(m) {
     m.loft([ring(3.4, 1.12), ring(7.6, 1.24)], PAINT.slateDark, MATERIAL.paint, { capEnd: false });
     m.loft([ring(7.6, 1.3), ring(8.1, 1.3)], PAINT.orange, MATERIAL.paint, { capEnd: false });
     m.loft([ring(8.1, 1.24), ring(9.9, 0.98)], (k, i) => (i % 2 ? PAINT.metal : PAINT.metalDark), MATERIAL.metal, { capStart: false, capEnd: false });
+    m.loft([ring(9.5, 0.96), ring(9.52, 0.92)], PAINT.dark, MATERIAL.metal);
+  });
+}
+
+/** The heat inside the nozzles: there only while the engines burn, gone the moment the tanks run dry. */
+export function buildEmbers() {
+  const m = createMeshBuilder();
+  m.bothSides((s) => {
+    const ring = (z, r) => ({ z, ring: m.circle(r, 14, -0.28, s * 1.36) });
     m.loft([ring(9.6, 0.94), ring(9.62, 0.9)], rgb('#0a5f5a'), MATERIAL.glow);
     m.loft([ring(9.66, 0.62), ring(9.7, 0.58)], PAINT.teal, MATERIAL.glow);
     m.loft([ring(9.73, 0.3), ring(9.78, 0.26)], PAINT.white, MATERIAL.glow);
   });
+  return m.finish();
 }
 
 export function buildKestrel() {

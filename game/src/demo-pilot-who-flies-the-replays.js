@@ -272,7 +272,7 @@ export function demoPilot(world, mood = 'win') {
     return c;
   }
   world.goingHome = world.goingHome || needsTheRooftop(world);
-  if (mood === 'burner') return flyDry(world, c);
+  if (mood === 'burner' || mood === 'ditch') return flyDry(world, c, mood === 'ditch');
   if (mood === 'reckless') return flyReckless(world, c);
   if (mood === 'street') return flyTooLow(world, c, [-180, 0, -1152]);
   if (mood === 'water') return flyTooLow(world, c, [260, 0, 440]);
@@ -303,7 +303,12 @@ function fightOnTheWayIn(world, c) {
   }
 }
 
-function flyDry(world, c) {
+function flyDry(world, c, atSea) {
+  if (world.condition.fuelOut && atSea) {
+    // Too far out to reach the roof: wings level, nose just under the horizon, down to the harbour.
+    flyAt(world, c, along(world.jet.pos, [0, -0.12, 1], 600), { low: true, speed: 90 });
+    return c;
+  }
   if (world.condition.fuelOut) {
     flyAt(world, c, [STRIP.x + STRIP.halfLength, STRIP.y, STRIP.z], { low: true, speed: 90 });
     c.pitch = clamp(c.pitch, -0.5, 0.25);
@@ -311,7 +316,7 @@ function flyDry(world, c) {
   }
   const around = world.time * 0.22;
   const burning = world.condition.fuel > 1.5;
-  const goal = burning ? [1300 + Math.cos(around) * 1400, 330, -500 + Math.sin(around) * 1100] : [STRIP.x, 260, STRIP.z];
+  const goal = atSea ? [500 + Math.cos(around) * 500, 240, 1500 + Math.sin(around) * 500] : burning ? [1300 + Math.cos(around) * 1400, 330, -500 + Math.sin(around) * 1100] : [STRIP.x, 260, STRIP.z];
   flyAt(world, c, goal, { speed: 200 });
   c.burner = true;
   return c;

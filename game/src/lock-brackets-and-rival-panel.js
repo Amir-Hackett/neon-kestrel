@@ -228,6 +228,8 @@ function drawMarkers(g, viewProj, w, world, desk) {
   if (!p || p.x < 40 || p.x > w - 40 || p.y < 60 || p.y > 640) return void drawEdgeArrow(g, w, jet, goal, LIT.teal);
   const ring = world.rings.some((r) => r.pos === goal);
   const ward = world.wards.find((x) => x.pos === goal);
+  // A ring that already fills the view needs no name.
+  if (ring && distance(goal, jet.pos) < 110) return;
   if (ring || ward) pin(g, desk, p, `${ring ? 'TARGET RING' : ward.name}  ${distanceText(distance(goal, jet.pos))}`, LIT.teal, clamp(((ring ? 35 : 14) * 700) / p.far, 12, 190));
 }
 

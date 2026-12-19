@@ -4,7 +4,7 @@ import { add, along, cross, mix, normalize, rotateAbout, scale } from './vector-
 import { fromLocal } from './vector-math.js';
 import { STRIP } from './city-of-port-vesper.js';
 import { approachRings, wantsToLand } from './one-sortie-from-launch-to-verdict.js';
-import { buildDart, buildFlames, buildKestrel, buildKestrelParts, buildLandingGear, DART_RAILS } from './kestrel-built-from-panels.js';
+import { buildDart, buildEmbers, buildFlames, buildKestrel, buildKestrelParts, buildLandingGear, DART_RAILS } from './kestrel-built-from-panels.js';
 import { PIECES } from './crashes-that-break-the-jet-apart.js';
 import { MODEL_MAKERS } from './pirate-machines-built-from-scrap.js';
 import { buildCityMesh, buildLowCityMesh, buildStreetFurniture } from './city-mesh-with-lit-windows.js';
@@ -23,7 +23,7 @@ const AMBER = [1, 0.62, 0.2, 1];
 const GREEN = [0.4, 1, 0.55, 1];
 
 export function buildAllModels() {
-  const models = { city: buildCityMesh(), lowCity: buildLowCityMesh(), kestrel: buildKestrel(), dart: buildDart(), gear: buildLandingGear(), flames: buildFlames(), ...buildKestrelParts(), ...buildStreetFurniture() };
+  const models = { city: buildCityMesh(), lowCity: buildLowCityMesh(), kestrel: buildKestrel(), dart: buildDart(), gear: buildLandingGear(), flames: buildFlames(), embers: buildEmbers(), ...buildKestrelParts(), ...buildStreetFurniture() };
   for (const [name, make] of Object.entries(MODEL_MAKERS)) models[name] = make();
   return models;
 }
@@ -34,6 +34,7 @@ export function placeKestrel(items, jet, { darts = 4, burning = true, time = 0, 
   DART_RAILS.slice(0, Math.min(4, darts)).forEach((rail) => items.push(place('dart', fromLocal(jet.pos, jet.fwd, jet.up, rail), jet.fwd, jet.up, 1, 1.6)));
   if (jet.gear > 0.02) items.push(place('gear', add(jet.pos, scale(jet.up, (1 - jet.gear) * 1.4)), jet.fwd, jet.up, 1, 1.4));
   if (burning) {
+    items.push(place('embers', jet.pos, jet.fwd, jet.up));
     const long = (0.6 + jet.throttle * 2.6 + (jet.burner ? 6.5 : 0)) * (0.92 + Math.sin(time * 61) * 0.08);
     const flame = place('flames', along(jet.pos, jet.fwd, -9.75), jet.fwd, jet.up);
     for (const k of [8, 9, 10]) flame.matrix[k] *= long;
