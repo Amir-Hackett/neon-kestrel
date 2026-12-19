@@ -20,6 +20,7 @@ import { createRenderer } from './webgl-cel-renderer.js';
 import { createEffects } from './smoke-tracers-and-explosions.js';
 import { paintSignTexture } from './city-mesh-with-lit-windows.js';
 import { createSounds } from './engine-and-weapon-sounds.js';
+import { createMusic } from './music-that-tightens-in-combat.js';
 
 const LONGEST_FRAME = 0.1;
 const DEMO_MISSIONS = ['hotroof', 'tram', 'firstlight', 'duel'];
@@ -35,6 +36,7 @@ const effects = createEffects();
 const camera = createChaseCamera();
 const radio = createRadio();
 const sounds = createSounds();
+const music = createMusic(sounds);
 const book = openLogbook();
 const ui = { buttons: createButtons(), pointer: [0, 0] };
 
@@ -83,6 +85,7 @@ function stepFlightScreen() {
   effects.react(world.events, world);
   radio.hear(world.events, world);
   sounds.react(world.events);
+  music.react(world.events);
   world.events.length = 0;
   effects.step(world, STEP);
   radio.step(STEP);
@@ -130,6 +133,10 @@ const KEYS = {
 
 function answerKeys() {
   for (const code of controls.takePresses()) {
+    if (code === 'KeyM') {
+      announce(music.toggle() ? 'Music on.' : 'Music off.');
+      continue;
+    }
     if (game.screen === 'flight') {
       if (game.replay?.demo && code !== 'KeyP') {
         show('title');
@@ -233,6 +240,7 @@ function frame(now) {
     game.view = camera.results(game.world, game.time);
   }
   sounds.follow(game.screen === 'flight' && !still ? game.world : null);
+  music.follow(game.screen, game.world);
   paint();
   requestAnimationFrame(frame);
 }
@@ -273,4 +281,4 @@ if (renderer) {
 }
 
 /** For play-tests: read the state, never write it. */
-window.neonKestrel = { state: () => ({ screen: game.screen, held: game.replay?.held === true, time: game.world?.time ?? 0, phase: game.world?.phase, outcome: game.world?.outcome ?? null, speed: game.world?.jet.speed }), parked: () => createFlightState([0, 0, 0], [0, 0, -1], 0) };
+window.neonKestrel = { state: () => ({ screen: game.screen, held: game.replay?.held === true, time: game.world?.time ?? 0, phase: game.world?.phase, outcome: game.world?.outcome ?? null, speed: game.world?.jet.speed, music: music.state() }), parked: () => createFlightState([0, 0, 0], [0, 0, -1], 0) };
