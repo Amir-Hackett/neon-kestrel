@@ -4,9 +4,10 @@ import { add, along, clamp, distance, dot, normalize, sub, wrapAngle } from './v
 import { STRIP, firstBlock, highestRoof } from './city-of-port-vesper.js';
 import { FLIGHT, bankOf, rightOf } from './throttle-and-turn-discipline.js';
 import { isBingo } from './fuel-and-damage-decisions.js';
+import { howSheFlies } from './damage-by-part-and-how-it-flies.js';
 import { AVENUE } from './shrike-the-rival-ace.js';
 import { approachNumbers, LANDING, onFinal } from './landings-and-crashes-that-read.js';
-import { incoming, leadPoint, LOCK, WEAPONS } from './weapons-cannon-darts-net-flares.js';
+import { foreseeDart, incoming, leadPoint, LOCK, WEAPONS, skinDistance, velocityOf } from './weapons-cannon-darts-net-flares.js';
 import { IDLE_CONTROLS } from './one-sortie-from-launch-to-verdict.js';
 
 const pitchOf = (jet) => Math.asin(clamp(jet.fwd[1], -1, 1));
@@ -85,7 +86,8 @@ function shootAt(world, c, target) {
   const aim = normalize(sub(leadPoint(jet.pos, target, WEAPONS.cannon.speed), jet.pos));
   const on = dot(aim, jet.fwd);
   if (lock.target === target && lock.share > 0.93 && loadout.dart > 0 && world.time - (world.lastDart ?? -9) > 2.2 && far > 120 && (target.type !== 'drone' || far > 350)) {
-    if (lock.share >= LOCK.beatsFlares) c.dart = true;
+    // Believe the glass: past the airship's own hull a dart never reaches her guns.
+    if (lock.share >= LOCK.beatsFlares && (!target.mount || foreseeDart(world) === 'HIT')) c.dart = true;
     if (c.dart) world.lastDart = world.time;
   }
   // Small things are only worth rounds from close in.
@@ -168,8 +170,10 @@ const plans = {
       holdTarget(world, c, escort);
       return hunt(world, c, escort, { overRoofs: true });
     }
-    // Engines, then the aft gun deck (it shields the vault from astern), then the vault.
-    if (!(world.quarry?.hp > 0)) world.quarry = nearest(world, (e) => e.part === 'engine') ?? nearest(world, (e) => e.part === 'gun' && e.offset[2] > 0) ?? (world.vault.hp > 0 ? world.vault : null);
+    // Engines, then the aft gun deck (it shields the vault from astern), then the vault. In a storm a lock
+    // reaches too short a way for both on one run, so there it goes straight at the vault.
+    const shield = (e) => e.part === 'gun' && e.offset[2] > 0 && world.sky.id !== 'storm';
+    if (!(world.quarry?.hp > 0)) world.quarry = nearest(world, (e) => e.part === 'engine') ?? nearest(world, shield) ?? (world.vault.hp > 0 ? world.vault : null);
     const part = world.quarry;
     if (!part) return undefined;
     const belly = part.part !== 'engine';
@@ -284,7 +288,8 @@ export function demoPilot(world, mood = 'win') {
   // Never turn for home between two walls: run the street out first.
   const street = world.mission.id === 'duel' && (world.street ?? world.rival.run);
   if (homeward && street && inTheStreet(jet, street)) flyAt(world, c, [street.x, 190, jet.pos[2] + street.dir * 220], { low: true, speed: 130 });
-  else if (homeward) flyApproach(world, c, mood === 'hard');
+  else if (homeward && !leaveHerSide(world, c)) flyApproach(world, c, mood === 'hard');
+  else if (homeward) c.fire = false;
   else (plans[world.mission.id] ?? plans.hunter)(world, c);
   const chased = incoming(world)[0];
   if (chased && distance(chased.pos, jet.pos) < 230 && world.time - (world.lastFlare ?? -9) > 1.5) {
@@ -292,7 +297,55 @@ export function demoPilot(world, mood = 'win') {
     world.lastFlare = world.time;
   }
   if (world.mustLand && world.mission.id === 'hotroof') fightOnTheWayIn(world, c);
+  if (world.choice && world.time - world.choice.at > 1.6) c.pick = answerTally(world);
+  keepOffTheirPaint(world, c);
+  leanBack(world, c);
   return c;
+}
+
+/** Alongside the airship the way home may lie straight through her: go out and up on this side first. */
+function leaveHerSide(world, c) {
+  const { jet, ship } = world;
+  if (!ship || ship.hp <= 0) return false;
+  const beam = rightOf(ship);
+  const rel = sub(jet.pos, ship.pos);
+  const mine = dot(rel, beam);
+  if (Math.abs(mine) > 260 || Math.abs(dot(rel, ship.fwd)) > 480 || rel[1] > 170) return false;
+  flyAt(world, c, add(along(along(jet.pos, beam, (mine < 0 ? -1 : 1) * 420), ship.fwd, 200), [0, 190, 0]), { speed: 130 });
+  return true;
+}
+
+/** Look a moment ahead along both paths: if they meet, pull up and lean away before they do. */
+function keepOffTheirPaint(world, c) {
+  const { jet } = world;
+  for (const e of world.enemies) {
+    const ship = Boolean(e.halfLength);
+    if (e.hp <= 0 || (e.type !== 'shrike' && !ship)) continue;
+    const going = add(jet.velocity, world.sky.gust);
+    const closing = sub(going, velocityOf(e) ?? [0, 0, 0]);
+    const apart = sub(e.pos, jet.pos);
+    // The airship's flanks are flown along on purpose, so only a hull dead ahead counts.
+    const t = ship ? 0.9 : clamp(dot(apart, closing) / (dot(closing, closing) || 1), 0, 1.7);
+    const then = skinDistance({ ...e, pos: along(e.pos, velocityOf(e) ?? [0, 0, 0], t) }, along(jet.pos, going, t));
+    if (then > (ship ? 8 : 12)) continue;
+    c.pitch = Math.max(c.pitch, 0.9);
+    c.bank = clamp(dot(apart, rightOf(jet)) > 0 ? -0.35 : 0.35, -1, 1);
+    c.fire = false;
+    return;
+  }
+}
+
+/** A hurt jet pulls to one side: hold just enough stick and rudder against it to fly straight. */
+function leanBack(world, c) {
+  const { bankPull, yawPull } = howSheFlies(world);
+  c.bank = clamp(c.bank - bankPull, -1, 1);
+  c.yaw = clamp(c.yaw - yawPull, -1, 1);
+}
+
+/** Contain what would bleed the jet dry, trim a wing, ride out a fire only on a sound hull, go home on time. */
+function answerTally({ choice, condition }) {
+  if (choice.kind.startsWith('engine')) return condition.hull < 50 ? 1 : 2;
+  return choice.kind === 'tank' || choice.kind.startsWith('wing') ? 1 : 2;
 }
 
 /** On a hot approach, spend a dart on whoever is already in front, but keep the last one for Shrike. */

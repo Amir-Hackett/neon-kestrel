@@ -17,10 +17,11 @@ export const FLIGHT = {
   bankTurnRate: 0.66,
   rollRate: 3.6,
   turnCost: 7.5,
+  gearDrag: 3.5,
   ceiling: 1500,
 };
 const DRAG = FLIGHT.thrust / (FLIGHT.topSpeed * FLIGHT.topSpeed);
-const MAX_BANK = 1.28;
+export const MAX_BANK = 1.28;
 
 export const toKmh = (speed) => speed * 3.6;
 
@@ -113,7 +114,8 @@ function turnBody(body, bankTurn, dt) {
 
 /**
  * Fly one fixed step. `tune` carries what the rest of the sortie decides: handling (hull damage),
- * powered (fuel left) and thrust (hangar upgrade).
+ * powered (fuel left), thrust (hangar upgrades and sick engines), and the pulls of a holed wing or a
+ * dead engine, which lean on the stick until the pilot leans back.
  */
 export function stepFlight(body, controls, dt, tune) {
   body.throttle = clamp(body.throttle + controls.throttle * 0.75 * dt, 0, 1);
@@ -123,7 +125,8 @@ export function stepFlight(body, controls, dt, tune) {
   body.gear = clamp(body.gear + (body.gearDown ? dt : -dt) * 1.4, 0, 1);
 
   const authority = turnAuthority(body.speed);
-  const bankTurn = commandRates(body, controls, authority, tune.handling, dt);
+  const hands = tune.bankPull || tune.yawPull ? { ...controls, bank: clamp(controls.bank + tune.bankPull, -1, 1), yaw: controls.yaw + tune.yawPull } : controls;
+  const bankTurn = commandRates(body, hands, authority, tune.handling, dt);
   turnBody(body, bankTurn, dt);
 
   body.turnRate = Math.hypot(body.pitchRate, bankTurn);
@@ -134,7 +137,7 @@ export function stepFlight(body, controls, dt, tune) {
 
   let push = 0;
   if (tune.powered) push = body.throttle * FLIGHT.thrust * tune.thrust + (body.burner ? FLIGHT.burnerThrust : 0);
-  const drag = DRAG * body.speed * body.speed + (body.brake ? 20 : 0) + body.gear * 3.5;
+  const drag = DRAG * body.speed * body.speed + (body.brake ? 20 : 0) + body.gear * FLIGHT.gearDrag;
   const turnDrag = FLIGHT.turnCost * body.turnRate * body.turnRate;
   body.speed = clamp(body.speed + (push - drag - turnDrag - body.fwd[1] * 14) * dt, 18, 260);
 

@@ -3,7 +3,8 @@
 import { along, distance, dot, normalize, sub } from './vector-math.js';
 import { firstBlock, solidAt } from './city-of-port-vesper.js';
 import { stepFlight } from './throttle-and-turn-discipline.js';
-import { handlingLeft, landingChoice, previewDecision } from './fuel-and-damage-decisions.js';
+import { landingChoice, previewDecision } from './fuel-and-damage-decisions.js';
+import { howSheFlies } from './damage-by-part-and-how-it-flies.js';
 import { LOCK, flyMissile, incoming, previewShot, velocityOf } from './weapons-cannon-darts-net-flares.js';
 import { towersHide } from './skies-that-change-the-fight.js';
 import { imagine } from './pirates-and-their-minds.js';
@@ -21,9 +22,9 @@ export const breakControls = (side) => ({ ...HANDS_OFF, bank: side, pitch: 0.75 
 
 /** The jet a moment from now, through the same flight model, with its hull's handling. */
 function* flyOn(world, controls, seconds) {
-  const { jet, condition } = world;
+  const { jet } = world;
   const ghost = { ...jet, pos: [...jet.pos], fwd: [...jet.fwd], up: [...jet.up] };
-  const tune = { handling: handlingLeft(condition), powered: !condition.fuelOut, thrust: 1 };
+  const tune = howSheFlies(world);
   for (let t = STEP; t < seconds; t += STEP) {
     stepFlight(ghost, controls, STEP, tune);
     ghost.pos = along(ghost.pos, world.sky.gust, STEP);
@@ -72,6 +73,8 @@ function foreseeMissile(world, missile) {
 const HOLD = { hit: (t) => [`HOLD COURSE: HIT IN ${t.toFixed(1)} S`, 'bad'], tower: () => ['HOLD COURSE: A TOWER STOPS IT', 'good'], wide: () => ['HOLD COURSE: IT GOES WIDE', 'good'], wall: () => ['HOLD COURSE: YOU HIT THE WALL', 'bad'] };
 const holdRow = (world, missile) => {
   const { end, t } = foreseeMissile(world, missile);
+  // Further off than this, too much can change to promise a hit.
+  if (end === 'hit' && t > 3) return [`MISSILE ON YOU: ${Math.floor(t)} S TO ACT`, 'bad'];
   return HOLD[end](t);
 };
 

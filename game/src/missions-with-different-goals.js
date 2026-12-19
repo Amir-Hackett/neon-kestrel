@@ -28,6 +28,7 @@ function stepRings(world) {
   const through = Math.abs(to[0] * ring.normal[0] + to[1] * ring.normal[1] + to[2] * ring.normal[2]);
   if (Math.hypot(...to) < ring.radius && through < 12) {
     ring.passed = true;
+    world.award(50);
     world.emit('ring', { pos: ring.pos, left: world.rings.filter((r) => !r.passed).length });
   }
 }
@@ -277,7 +278,7 @@ export const MISSIONS = [
     late: 'THE GANG HELD THE ROOFTOP',
   },
   {
-    id: 'tollkeeper', title: 'THE TOLLKEEPER', district: 'mouth', clock: 400, stars: 3,
+    id: 'tollkeeper', title: 'THE TOLLKEEPER', district: 'mouth', clock: 460, stars: 3,
     goal: 'Stop the boss airship before it reaches City Hall.', threats: '4 engines, 3 gun decks, missiles, 2 gliders',
     coach: 'Hug her flank: too close for her missiles. Engines first, then the vault opens.',
     medals: [won, { name: 'ENGINE SURGEON', test: (w) => w.wonAt <= 200 }, homeMedal],

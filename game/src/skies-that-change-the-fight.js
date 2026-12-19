@@ -1,6 +1,7 @@
 // Four skies to fly each mission under. A sky is a set of rules, not a coat of paint: it decides how far
 // a lock reaches, how far the pirates see, whether a tower still hides you and where the wind throws you.
 import { add, along, clamp, createRandom, cross, distance, dot, ease, headingOf, normalize, scale, sub } from './vector-math.js';
+import { lockAfterFuse } from './damage-by-part-and-how-it-flies.js';
 import { STRIP, firstBlock, highestRoof, surfaceAt } from './city-of-port-vesper.js';
 
 const FULL_LOCK = 1500;
@@ -129,7 +130,7 @@ export function lockReach(world, target = world.lock.target) {
   return FULL_LOCK;
 }
 /** Lightning shows the enemy so plainly that the lock closes at twice the pace. */
-export const lockPace = (world) => (lightningNow(world.sky) ? 2 : 1);
+export const lockPace = (world) => (lightningNow(world.sky) ? 2 : 1) * lockAfterFuse(world.condition);
 
 /** Share of their usual range at which the pirates can shoot at the jet. */
 export function pirateSight(world) {

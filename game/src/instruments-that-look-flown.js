@@ -3,6 +3,7 @@
 import { clamp, headingOf, wrapAngle } from './vector-math.js';
 import { FLIGHT, bankOf, cornerAdvice, toKmh } from './throttle-and-turn-discipline.js';
 import { HULL, fuelShare, fuelToGetHome } from './fuel-and-damage-decisions.js';
+import { lyingDial } from './damage-by-part-and-how-it-flies.js';
 import { surfaceAt } from './city-of-port-vesper.js';
 
 export const TYPE = { head: 'Impact, "Haettenschweiler", "Arial Narrow Bold", sans-serif', body: '"Helvetica Neue", Arial, sans-serif' };
@@ -138,7 +139,7 @@ export function createInstruments() {
     g.ellipse(x - r * 0.25, y - r * 0.5, r * 0.55, r * 0.22, -0.5, 0, TURN);
     g.fillStyle = 'rgba(255,255,255,0.09)';
     g.fill();
-    if (hull > HULL.leaks + salt * 9) return;
+    if (hull > HULL.grave + salt * 9) return;
     g.strokeStyle = 'rgba(235,240,255,0.75)';
     g.lineWidth = 1.5;
     const cx = x + Math.cos(salt * 2.3) * r * 0.4;
@@ -171,7 +172,7 @@ export function createInstruments() {
     glass(g, x, y, r, world.condition.hull, 2);
   }
   function fuelGauge(g, x, y, r, world) {
-    const home = fuelToGetHome(world.jet, world.condition.hull) / world.condition.fuelMax;
+    const home = fuelToGetHome(world.jet, world.condition.leak) / world.condition.fuelMax;
     bezel(g, x, y, r);
     arc(g, x, y, r * 0.88, 0, clamp(home, 0.02, 1), LIT.red, r * 0.16);
     ticks(g, x, y, r, 8, ['E', '', '½', '', 'F']);
@@ -180,8 +181,8 @@ export function createInstruments() {
   }
   function hullGauge(g, x, y, r, world) {
     bezel(g, x, y, r);
-    arc(g, x, y, r * 0.88, 0, HULL.leaks / 100, LIT.red, r * 0.16);
-    arc(g, x, y, r * 0.88, HULL.leaks / 100, HULL.smokes / 100, LIT.amber, r * 0.16);
+    arc(g, x, y, r * 0.88, 0, HULL.grave / 100, LIT.red, r * 0.16);
+    arc(g, x, y, r * 0.88, HULL.grave / 100, HULL.smokes / 100, LIT.amber, r * 0.16);
     ticks(g, x, y, r, 8, ['0', '', '½', '', '1']);
     needle(g, x, y, r, needles.hull, LIT.cream);
     glass(g, x, y, r, world.condition.hull, 0.4);
@@ -264,37 +265,40 @@ export function createInstruments() {
     if (unit) inkText(g, unit, x, y + 22, 18, '#b9bfd0', align);
   };
 
-  /** The whole panel, with the three numbers a pilot reads first in the biggest type. */
+  /** The whole panel, with the three numbers a pilot reads first in the biggest type. Returns the word on the speed. */
   function draw(g, w, world) {
     const jet = world.jet;
     const onApproach = jet.gearDown && jet.speed > FLIGHT.stall + 8;
     const advice = onApproach ? 'GEAR DOWN' : world.condition.fuelOut ? (jet.speed < FLIGHT.stall + 8 ? 'STALL: NOSE DOWN' : 'GLIDING') : cornerAdvice(jet.speed);
     const mid = w / 2;
+    const liar = lyingDial(world.condition);
+    // A sparking panel: the figure jumps about the truth, and now and then goes dark.
+    const told = (dialName, value) => (liar !== dialName ? String(value) : Math.sin(world.time * 9) > 0.5 ? '---' : String(Math.round(value * (1 + 0.4 * Math.sin(world.time * 5.3)))));
     coaming(g, w);
     speedGauge(g, 96, 716, 70, world);
     altitudeGauge(g, w - 96, 716, 70, world);
     const kmh = Math.round(toKmh(jet.speed));
     const metres = Math.max(0, Math.round(jet.pos[1] - surfaceAt(jet.pos[0], jet.pos[2])));
-    readout(g, 'SPEED', String(kmh), '', 190, 776, 'left', advice === 'CORNER SPEED' ? LIT.green : advice.startsWith('STALL') ? LIT.red : LIT.amber);
+    readout(g, 'SPEED', told('SPEED', kmh), '', 190, 776, 'left', advice === 'CORNER SPEED' ? LIT.green : advice.startsWith('STALL') ? LIT.red : LIT.amber);
     // The units sit right after the last digit, however many there are.
     const widthOf = (n) => {
       g.font = `50px ${TYPE.head}`;
       return g.measureText(String(n)).width + 8;
     };
-    inkText(g, 'KM/H', 190 + widthOf(kmh), 776, 18, '#b9bfd0');
-    readout(g, 'ALTITUDE', String(metres), '', w - 190, 776, 'right', LIT.teal);
+    inkText(g, 'KM/H', 190 + widthOf(told('SPEED', kmh)), 776, 18, '#b9bfd0');
+    readout(g, 'ALTITUDE', told('ALTITUDE', metres), '', w - 190, 776, 'right', LIT.teal);
     inkText(g, 'M', w - 182, 776, 18, '#b9bfd0');
     fuelGauge(g, mid - 186, 752, 38, world);
     attitudeBall(g, mid, 752, 38, world);
     hullGauge(g, mid + 186, 752, 38, world);
     const fuel = Math.round(fuelShare(world.condition) * 100);
     inkText(g, 'FUEL', mid - 134, 744, 18, LIT.cream);
-    inkText(g, `${fuel}%`, mid - 134, 774, 30, fuel < 25 ? LIT.red : LIT.orange);
+    inkText(g, `${told('FUEL', fuel)}%`, mid - 134, 774, 30, fuel < 25 ? LIT.red : LIT.orange);
     inkText(g, 'HULL', mid + 134, 744, 18, LIT.cream, 'right');
     const hull = Math.round(world.condition.hull);
     inkText(g, `${hull}%`, mid + 134, 774, 30, hull < 40 ? LIT.red : LIT.cream, 'right');
     throttleLever(g, 350, jet);
-    inkText(g, advice, 100, 612, 19, advice === 'CORNER SPEED' ? LIT.green : LIT.amber, 'center');
+    return advice;
   }
 
   function throttleLever(g, x, jet) {

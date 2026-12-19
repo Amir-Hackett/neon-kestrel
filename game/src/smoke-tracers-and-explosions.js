@@ -3,6 +3,7 @@
 import { add, along, cross, distance, dot, normalize, scale, smooth, sub } from './vector-math.js';
 import { rightOf } from './throttle-and-turn-discipline.js';
 import { fromLocal } from './vector-math.js';
+import { PARTS } from './damage-by-part-and-how-it-flies.js';
 
 const KIND = { glow: 0, puff: 1, streak: 2, net: 3, burst: 4, ribbon: 5, beam: 6, flame: 7, shard: 8, hole: 9 };
 const MOST = 900;
@@ -216,6 +217,22 @@ export function createEffects() {
       const dark = hull < 35 ? [0.16, 0.13, 0.2] : [0.5, 0.46, 0.56];
       puff(fromLocal(jet.pos, jet.fwd, jet.up, [-2.5, 0.3, 8]), add(scale(jet.velocity, 0.25), spread(6)), 1.3, 4.2, 0.9, dark, KIND.puff, 0.85);
     }
+    for (const [id, part] of Object.entries(world.condition.parts)) if (part.hurt) showHurtPart(world, id, part);
+  }
+
+  /** Each broken part gives itself away: fire and black smoke from an engine, mist from the tank, sparks from the rest. */
+  function showHurtPart({ jet, condition }, id, part) {
+    const [right, high, back] = PARTS[id].at;
+    const at = fromLocal(jet.pos, jet.fwd, jet.up, [right, high + 0.5, back + 2]);
+    if (part.fire > 0) {
+      if (Math.random() < 0.75) flame(at, add(scale(jet.velocity, 0.72), spread(3)), 1, 0.34, 1);
+      if (Math.random() < 0.6) puff(at, add(scale(jet.velocity, 0.45), spread(4)), 0.9, 3.6, 1.1, [0.13, 0.1, 0.16], KIND.puff, 0.9);
+    } else if (id === 'tank') {
+      if (condition.leak > 0 && Math.random() < 0.7) puff(at, add(scale(jet.velocity, 0.5), spread(3)), 0.5, 2.4, 0.8, [0.78, 0.92, 0.95], KIND.puff, 0.55);
+    } else if (id.startsWith('wing')) {
+      if (Math.random() < 0.5) puff(at, add(scale(jet.velocity, 0.5), spread(2)), 0.5, 2, 0.8, [0.42, 0.38, 0.48], KIND.puff, 0.7);
+      if (Math.random() < 0.16) fling(at, add(scale(jet.velocity, 0.8), spread(16)), 0.2, 0.4, [1, 0.8, 0.35]);
+    } else if (Math.random() < 0.08) fling(at, add(scale(jet.velocity, 0.9), spread(14)), 0.18, 0.35, [1, 0.85, 0.45]);
   }
 
   function step(world, dt) {

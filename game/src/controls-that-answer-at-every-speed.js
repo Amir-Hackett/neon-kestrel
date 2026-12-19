@@ -7,13 +7,13 @@ import { IDLE_CONTROLS } from './one-sortie-from-launch-to-verdict.js';
 export const KEY_CARD = [
   ['MOUSE or ARROWS', 'steer: bank and pitch'], ['W / S', 'throttle up / down'], ['SHIFT', 'afterburner (drinks fuel)'], ['C', 'airbrake'],
   ['LEFT CLICK or X', 'nose cannon'], ['SPACE or RIGHT CLICK', 'homing dart'], ['E', 'net launcher'], ['F', 'flares'],
-  ['TAB', 'next target'], ['G', 'landing gear'], ['Q / R', 'barrel roll'], ['P  M  I', 'pause, music, invert pitch'],
+  ['1 / 2', 'answer Tally when something breaks'], ['TAB', 'next target'], ['G', 'landing gear'], ['Q / R', 'barrel roll'], ['P  M  I', 'pause, music, invert pitch'],
 ];
 const HELD = {
   left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp'], down: ['ArrowDown'], faster: ['KeyW'], slower: ['KeyS'],
   burner: ['ShiftLeft', 'ShiftRight'], brake: ['KeyC'], fire: ['KeyX'], rollLeft: ['KeyQ'], rollRight: ['KeyR'],
 };
-const TAPPED = { Space: 'dart', KeyE: 'net', KeyF: 'flare', KeyG: 'gear', Tab: 'cycle', Enter: 'confirm' };
+const TAPPED = { Space: 'dart', KeyE: 'net', KeyF: 'flare', KeyG: 'gear', Tab: 'cycle', Enter: 'confirm', Digit1: 'first', Digit2: 'second' };
 const DEAD_ZONE = 0.06;
 
 export function createControls(target) {
@@ -76,6 +76,7 @@ export function createControls(target) {
       roll: (held('rollRight') ? 1 : 0) - (held('rollLeft') ? 1 : 0),
       throttle: (held('faster') ? 1 : 0) - (held('slower') ? 1 : 0),
       burner: held('burner'), brake: held('brake'), fire: mouse.fire || held('fire'), ...taps,
+      pick: taps.first ? 1 : taps.second ? 2 : 0,
     };
     taps = {};
     return c;

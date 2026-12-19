@@ -12,6 +12,7 @@ import { approachRings, coverNow, timeLeft, wantsToLand } from './one-sortie-fro
 import { CAST, drawPortrait } from './crew-portraits-in-ink.js';
 import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
 import { createLabelDesk } from './labels-that-keep-clear.js';
+import { CHOICE_HIGH, drawChoice, drawHurtJet, drawMultiplier } from './hurt-jet-drawing-choice-and-multiplier.js';
 
 /** World point to glass: null when it is behind the lens. */
 export function project(viewProj, p, w) {
@@ -118,7 +119,6 @@ function bracket(g, x, y, r, colour, wide = 3) {
 
 const distanceText = (metres) => (metres >= 1000 ? `${(metres / 1000).toFixed(1)} KM` : `${Math.round(metres / 10) * 10} M`);
 
-/** The lock ring: an open circle that closes round the target as the lock builds. */
 /** Draw something only where it does not pass behind the heading's tape and number. */
 function clearOfTheHeading(g, w, top, draw) {
   g.save();
@@ -131,6 +131,7 @@ function clearOfTheHeading(g, w, top, draw) {
   g.restore();
 }
 
+/** The lock ring: an open circle that closes round the target as the lock builds. */
 function drawTargets(g, viewProj, w, world, desk, top) {
   const { jet, lock } = world;
   for (const e of world.enemies) {
@@ -490,12 +491,19 @@ export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, d
     numberLadder(g, desk, numbers);
   }
   if (world.phase !== 'crashing' && world.phase !== 'over') {
-    instruments.draw(g, w, world);
+    const word = instruments.draw(g, w, world);
     instruments.drawHeading(g, w / 2, top, world.jet);
-    if (final) drawFinal(g, world, top + 114);
-    else {
-      const below = drawObjective(g, world, top + 152);
-      drawNextMoves(g, world, Math.max(top + MOVES_PANEL.down, below));
+    if (w > 1180) drawHurtJet(g, w / 2 + 274, 753, 40, world.condition, time);
+    const asked = world.phase === 'flying' && world.choice;
+    if (final) {
+      drawFinal(g, world, top + 114);
+      if (asked) drawChoice(g, asked, world.time, top + 372);
+    } else {
+      const below = Math.max(top + MOVES_PANEL.down, drawObjective(g, world, top + 152));
+      // A question outranks advice: while one is open it has the panel to itself.
+      if (asked) drawChoice(g, asked, world.time, Math.min(below, 554 - CHOICE_HIGH));
+      else drawNextMoves(g, world, below);
+      drawMultiplier(g, world, word, 560);
     }
     drawAmmo(g, w, world, !demo);
   }
