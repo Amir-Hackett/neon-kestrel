@@ -4,7 +4,7 @@ import { createRandom, mix } from './vector-math.js';
 import { createMeshBuilder, MATERIAL, rgb } from './low-poly-mesh-builder.js';
 import { BOXES, DRUMS, GROUND, LAMPS, LAND, ROADS, SIGNS, STRIP, DISTRICTS } from './city-of-port-vesper.js';
 
-const TOWER_TINTS = ['#2d3c63', '#3a2f5e', '#24495c', '#44304f', '#2b3550'].map(rgb);
+const TOWER_TINTS = ['#2b4b7c', '#4a3a7d', '#1f6272', '#5a3a6c', '#2a4468'].map(rgb);
 const HOUSE_TINTS = ['#6b3f4d', '#4a4468', '#7a5344', '#3f5566', '#6a4a62'].map(rgb);
 const ROOF_TINTS = ['#a8452f', '#8c3a44', '#b5602f', '#6b3550', '#94502f'].map(rgb);
 const CONTAINER_TINTS = ['#c9502e', '#2f7f8c', '#d8a02e', '#7c4a9a', '#3f6fb0'].map(rgb);
@@ -54,7 +54,7 @@ const DRESS = {
   tower(m, b, r) {
     windowWalls(m, b, TOWER_TINTS[b.tint], r.next());
     lid(m, b, C.roof);
-    if (r.next() < 0.55) neonTrim(m, b, r.pick(NEON));
+    if (r.next() < 0.8) neonTrim(m, b, NEON[b.tint]);
     const cx = (b.x0 + b.x1) / 2;
     const cz = (b.z0 + b.z1) / 2;
     for (let k = 0; k < 3; k += 1) {
@@ -71,6 +71,12 @@ const DRESS = {
       if (r.next() < 0.4) neonTrim(m, b, r.pick(NEON));
       m.drum((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, b.y1, b.y1 + 9, 5, 5, 8, C.steel, 0, C.dark);
     }
+  },
+  /** The flat-roofed blocks under the approach: a lip, a water tank, no pitch. */
+  block(m, b) {
+    windowWalls(m, b, HOUSE_TINTS[b.tint], 0.7);
+    lid(m, b, C.roof);
+    m.drum((b.x0 + b.x1) / 2 + 12, (b.z0 + b.z1) / 2, b.y1, b.y1 + 8, 5, 5, 8, C.steel, 0, C.dark);
   },
   shed(m, b) {
     windowWalls(m, b, [C.concrete, C.steel, HOUSE_TINTS[3], CONTAINER_TINTS[1]][b.tint] ?? C.concrete, 0.93);
@@ -207,7 +213,15 @@ function buildSigns(m) {
     const hw = g.w / 2;
     const hh = g.h / 2;
     const uv = [[u0, v1, 0, 0], [u1, v1, 0, 0], [u1, v0, 0, 0], [u0, v0, 0, 0]];
-    if (g.axis === 'z') {
+    if (g.axis === 'blade') {
+      // Hung out over the avenue on two arms, and lit on both faces for pilots coming either way.
+      m.box(g.x - hw - 1, g.y - hh - 1, g.z - 0.8, g.x + hw + 1, g.y + hh + 1, g.z + 0.8, C.dark);
+      for (const y of [g.y - hh * 0.7, g.y + hh * 0.7]) m.box(g.x - g.side * (hw + 4), y - 0.6, g.z - 0.6, g.x, y + 0.6, g.z + 0.6, C.metal);
+      for (const s of [-1, 1]) {
+        const z = g.z + s * 1.1;
+        m.quad([g.x - s * hw, g.y - hh, z], [g.x + s * hw, g.y - hh, z], [g.x + s * hw, g.y + hh, z], [g.x - s * hw, g.y + hh, z], C.white, MATERIAL.sign, uv);
+      }
+    } else if (g.axis === 'z') {
       m.box(g.x - hw - 1, g.y - hh - 1, g.z - 0.6, g.x + hw + 1, g.y + hh + 1, g.z + 0.5, C.dark);
       m.quad([g.x - hw, g.y - hh, g.z + 0.9], [g.x + hw, g.y - hh, g.z + 0.9], [g.x + hw, g.y + hh, g.z + 0.9], [g.x - hw, g.y + hh, g.z + 0.9], C.white, MATERIAL.sign, uv);
     } else {
@@ -219,14 +233,14 @@ function buildSigns(m) {
   }
 }
 
-/** Two rings of faceted hills, broken to the west where the harbour meets the sea and the sun. */
+/** Two rings of faceted hills, broken to the south-west where the harbour meets the sea and the sun. */
 function buildRidges(m, r) {
   for (const [radius, high, colour] of [[4700, 330, C.ridge], [5900, 620, C.ridgeFar]]) {
     const n = 90;
     let last = null;
     for (let i = 0; i <= n; i += 1) {
       const a = (i / n) * Math.PI * 2;
-      const toSea = Math.max(0, -Math.cos(a - 0.28));
+      const toSea = Math.max(0, -Math.cos(a + 0.75));
       const y = high * (0.35 + r.next() * 0.75) * Math.max(0.04, 1 - Math.pow(toSea, 3) * 1.25);
       const p = [Math.cos(a) * radius, y, Math.sin(a) * radius];
       if (last) {

@@ -267,7 +267,8 @@ export function createInstruments() {
   /** The whole panel, with the three numbers a pilot reads first in the biggest type. */
   function draw(g, w, world) {
     const jet = world.jet;
-    const advice = cornerAdvice(jet.speed);
+    const onApproach = jet.gearDown && jet.speed > FLIGHT.stall + 8;
+    const advice = onApproach ? 'GEAR DOWN' : cornerAdvice(jet.speed);
     const mid = w / 2;
     coaming(g, w);
     speedGauge(g, 96, 716, 70, world);
@@ -275,9 +276,14 @@ export function createInstruments() {
     const kmh = Math.round(toKmh(jet.speed));
     const metres = Math.max(0, Math.round(jet.pos[1] - surfaceAt(jet.pos[0], jet.pos[2])));
     readout(g, 'SPEED', String(kmh), '', 190, 776, 'left', advice === 'CORNER SPEED' ? LIT.green : advice.startsWith('STALL') ? LIT.red : LIT.amber);
-    inkText(g, 'KM/H', 276, 776, 18, '#b9bfd0');
+    // The units sit right after the last digit, however many there are.
+    const widthOf = (n) => {
+      g.font = `50px ${TYPE.head}`;
+      return g.measureText(String(n)).width + 8;
+    };
+    inkText(g, 'KM/H', 190 + widthOf(kmh), 776, 18, '#b9bfd0');
     readout(g, 'ALTITUDE', String(metres), '', w - 190, 776, 'right', LIT.teal);
-    inkText(g, 'M', w - 276, 776, 18, '#b9bfd0', 'right');
+    inkText(g, 'M', w - 182, 776, 18, '#b9bfd0');
     fuelGauge(g, mid - 186, 752, 38, world);
     attitudeBall(g, mid, 752, 38, world);
     hullGauge(g, mid + 186, 752, 38, world);
@@ -310,12 +316,14 @@ export function createInstruments() {
     g.fillStyle = 'rgba(13,10,22,0.72)';
     g.fill();
     g.clip();
-    for (let k = -30; k <= 30; k += 5) {
-      const mark = (Math.round(heading / 5) * 5 + k + 360) % 360;
-      const x = mid + (Math.round(heading / 5) * 5 + k - heading) * 5.6;
+    for (let k = -50; k <= 50; k += 5) {
+      const mark = (Math.round(heading / 5) * 5 + k + 720) % 360;
+      const x = mid + (Math.round(heading / 5) * 5 + k - heading) * 3.6;
+      if (Math.abs(x - mid) > 166) continue;
       g.fillStyle = LIT.cream;
-      g.fillRect(x - 1, y, 2, mark % 15 === 0 ? 10 : 6);
-      if (mark % 30 === 0) inkText(g, { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[mark] ?? String(mark).padStart(3, '0'), x, y + 30, 18, LIT.cream, 'center', TYPE.head, 3);
+      g.fillRect(x - 1, y, 2, mark % 30 === 0 ? 10 : 6);
+      // A number is drawn only where all of it fits on the tape.
+      if (mark % 30 === 0 && Math.abs(x - mid) < 150) inkText(g, { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[mark] ?? String(mark).padStart(3, '0'), x, y + 30, 18, LIT.cream, 'center', TYPE.head, 3);
     }
     g.restore();
     g.strokeStyle = LIT.teal;

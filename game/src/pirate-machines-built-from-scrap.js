@@ -87,8 +87,8 @@ const shrike = () => paint((m) => {
   m.loft([{ z: -12.5, ring: body(0.06, 0.06, -0.06) }, { z: -6, ring: body(1.0, 0.7, -0.6) }, { z: 3, ring: body(1.8, 1.0, -0.9) }, { z: 8, ring: body(1.3, 0.8, -0.8) }], (k, i) => (k === 0 ? SCRAP.crimson : i === 5 ? SCRAP.crimson : SCRAP.black));
   m.loft([{ z: -6.8, ring: body(0.4, 0.75, 0.5) }, { z: -4.4, ring: body(0.75, 1.5, 0.6) }, { z: -1.4, ring: body(0.5, 1.2, 0.7) }], SCRAP.pink, MATERIAL.glass);
   m.bothSides((s) => {
-    m.blade([s * 1.5, 0, 2.2], [s * 1.5, 0, 6.8], [s * 8.2, 0.2, -3.6], [s * 8.2, 0.2, -1.6], 0.4, 0.14, [{ to: 0.5, colour: SCRAP.black }, { to: 0.68, colour: SCRAP.crimson }, { to: 0.8, colour: SCRAP.bone }, { to: 1, colour: SCRAP.crimson }]);
-    m.blade([s * 1.0, 0.5, 4.6], [s * 1.0, 0.5, 8], [s * 3.4, 3.6, 7.4], [s * 3.4, 3.6, 9], 0.3, 0.12, [{ to: 0.7, colour: SCRAP.black }, { to: 1, colour: SCRAP.crimson }]);
+    m.blade([s * 1.5, 0, 2.2], [s * 1.5, 0, 6.8], [s * 8.2, 0.2, -3.6], [s * 8.2, 0.2, -1.6], 0.4, 0.14, [{ to: 0.22, colour: SCRAP.black }, { to: 0.6, colour: SCRAP.crimson }, { to: 0.8, colour: SCRAP.bone }, { to: 1, colour: SCRAP.crimson }]);
+    m.blade([s * 1.0, 0.5, 4.6], [s * 1.0, 0.5, 8], [s * 3.4, 3.6, 7.4], [s * 3.4, 3.6, 9], 0.3, 0.12, [{ to: 0.45, colour: SCRAP.crimson }, { to: 0.75, colour: SCRAP.bone }, { to: 1, colour: SCRAP.crimson }]);
     m.box(s * 7.9, 0.0, -4.2, s * 8.4, 0.4, -3.2, SCRAP.pink, MATERIAL.glow);
   });
   m.loft([{ z: 8, ring: m.circle(0.95, 10) }, { z: 9.4, ring: m.circle(0.75, 10) }], SCRAP.smoke, MATERIAL.metal);

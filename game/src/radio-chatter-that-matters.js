@@ -13,6 +13,7 @@ const LINES = {
   wardLost: [['dove', 'We lost one. Do not lose the rest.']],
   enemyMissile: [['tally', 'Missile! Flares, or put a tower between us!'], ['tally', 'Smoke in the air! F for flares!']],
   coverSaved: [['wren', 'The tower took that one for us.']],
+  lockBroken: [['tally', 'Lock broken! I love that building.'], ['wren', 'It lost us behind the tower.']],
   bingo: [['tally', 'Bingo fuel, Wren. The rooftop is the only pump in town.']],
   fuelOut: [['wren', 'Both engines out. We are a glider now.']],
   hurt: [['wren', 'She is answering late. We are hurt.'], ['tally', 'Half my panel just went dark!']],
@@ -24,6 +25,7 @@ const LINES = {
   stall: [['wren', 'Too slow. Throttle, throttle!']],
 };
 const TAUNTS = {
+  lead: ['Keep up, little falcon. Mind the walls.'],
   stalk: ['Do not look behind you, little falcon.', 'I like your paint. From here.'],
   climb: ['Watch the sun, Kestrel.', 'Up where the pretty birds go.'],
   dive: ['Coming down!', 'Mine now!'],

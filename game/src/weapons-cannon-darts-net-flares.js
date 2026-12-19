@@ -199,7 +199,9 @@ function stepShots(world, dt) {
     const wall = firstBlock(from, s.pos);
     if (wall) {
       s.life = 0;
-      world.emit(s.friendly ? 'ricochet' : 'coverHit', { pos: wall.point });
+      const saved = !s.friendly && wall.box && distance(wall.point, world.jet.pos) < 260;
+      if (saved) world.tally.shotsStopped += 1;
+      world.emit(s.friendly ? 'ricochet' : 'coverHit', { pos: wall.point, saved });
       continue;
     }
     if (s.friendly) {
@@ -227,6 +229,15 @@ function stepMissiles(world, dt) {
   for (const m of world.missiles) {
     m.life -= dt;
     m.speed = Math.min(m.top, m.speed + 190 * dt);
+    // A tower between a pirate missile and the jet breaks its lock for good: it flies on, blind.
+    if (m.target === world.jet && m.life < 6.9 && world.tick % 4 === 0) {
+      const tower = firstBlock(m.pos, world.jet.pos)?.box;
+      if (tower) {
+        m.target = null;
+        world.tally.locksBroken += 1;
+        world.emit('lockBroken', { name: tower.name });
+      }
+    }
     const alive = m.target && (m.target === world.jet || m.target.hp > 0 || m.target.life > 0);
     if (alive) {
       const want = normalize(sub(leadPoint(m.pos, m.target, m.speed), m.pos));
@@ -247,7 +258,7 @@ function stepMissiles(world, dt) {
         m.life = 0;
         world.tally.dartsHit += 1;
         world.hurtEnemy(struck, m.damage, 'dart', m.pos);
-        world.emit('blast', { pos: m.pos, size: 22 });
+        world.emit('blast', { pos: m.pos, size: 12 });
       }
     } else if (distance(m.pos, world.jet.pos) < 9) {
       m.life = 0;

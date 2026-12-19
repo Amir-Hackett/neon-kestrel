@@ -1,11 +1,12 @@
 // Shrike, the Gutterwind Gang's ace. She always says what she is about to do a beat before she does
 // it: her intent line and her last moves are on the pilot's screen, so beating her is reading her.
-import { add, along, distance, dot, normalize, scale, sub } from './vector-math.js';
+import { add, along, clamp, distance, dot, normalize, scale, sub } from './vector-math.js';
 import { createPirate, hasShotAt, stayClear, steer, ENEMY_TYPES } from './pirates-and-their-minds.js';
 import { launchMissile, leadPoint, releaseFlares } from './weapons-cannon-darts-net-flares.js';
 
 /** Each move: how long it lasts, how fast it flies and the words on the rival panel. */
 export const SHRIKE_MOVES = {
+  lead: { seconds: 14, speed: 112, says: () => 'LEADING YOU DOWN THE AVENUE' },
   stalk: { seconds: 6.5, speed: 128, says: () => 'SLIDING ONTO YOUR TAIL' },
   climb: { seconds: 3.2, speed: 112, says: () => 'CLIMBING INTO THE SUN' },
   dive: { seconds: 5, speed: 158, says: (prize) => `DIVING ON ${prize}` },
@@ -14,10 +15,13 @@ export const SHRIKE_MOVES = {
   limp: { seconds: 5, speed: 92, says: () => 'TRAILING SMOKE, RUNNING LOW' },
 };
 
+/** The straight street through the Glass Mile that runs out onto the Long Span. */
+export const AVENUE = { x: -95, y: 138, from: -1150, to: 190 };
+
 export function createShrike(pos, heading, more = {}) {
   const e = createPirate('shrike', pos, heading, { flares: 3, mind: flyShrike, moves: [], ...more });
-  e.move = 'stalk';
-  e.moveLeft = 2.5;
+  e.move = more.move ?? 'stalk';
+  e.moveLeft = more.moveLeft ?? 2.5;
   return e;
 }
 
@@ -53,6 +57,12 @@ function feelsHunted(e, world) {
 function goalFor(e, world) {
   const jet = world.jet;
   const prize = e.prize ?? jet;
+  // Between the towers she weaves down the middle of the street, and only there.
+  if (e.move === 'lead') return [AVENUE.x + Math.sin(world.time * 1.15 - 3.3) * 18, AVENUE.y + 9 + Math.sin(world.time * 0.7) * 7, e.pos[2] + 170];
+  // She is reckless, not suicidal: closing head-on she pulls up and over the canopy.
+  const apart = sub(jet.pos, e.pos);
+  const closing = dot(sub(scale(e.fwd, e.speed ?? 120), jet.velocity), normalize(apart));
+  if (distance(e.pos, jet.pos) < Math.max(70, closing * 1.5) && closing > 60) return along(add(e.pos, [0, 170, 0]), e.fwd, 130);
   if (e.move === 'stalk') return along(add(jet.pos, scale(jet.up, 10)), jet.fwd, -95);
   if (e.move === 'climb') return along(add(e.pos, [0, 130, 0]), e.fwd, 260);
   if (e.move === 'dive') return leadPoint(e.pos, prize, 300);
@@ -70,16 +80,26 @@ function shrikeGuns(e, world, dt) {
   const aim = normalize(sub(leadPoint(e.pos, prey, 420), e.pos));
   if (dot(aim, e.fwd) < 0.972 || !hasShotAt(e, prey, 0.9)) return;
   e.burst += 1;
-  e.wait = e.burst % 6 === 0 ? 1.5 : 0.09;
+  e.wait = e.burst % 5 === 0 ? 2.4 : 0.1;
   const r = () => world.random.range(-0.02, 0.02);
   const d = normalize(add(aim, [r(), r(), r()]));
-  world.shots.push({ pos: along(e.pos, d, 11), velocity: scale(d, 420), life: 1.8, damage: 4.4, friendly: false, by: 'SHRIKE' });
+  world.shots.push({ pos: along(e.pos, d, 11), velocity: scale(d, 420), life: 1.8, damage: 3, friendly: false, by: 'SHRIKE' });
   world.emit('enemyShot', { pos: e.pos });
 }
 
 function flyShrike(e, world, dt) {
   e.moveLeft -= dt;
-  if (e.move !== 'break' && e.move !== 'limp' && feelsHunted(e, world) && world.time - (e.lastBreak ?? -9) > 5) {
+  if (e.move === 'lead') {
+    // In the canyon there is nowhere to break to: she only has flares, and the far end.
+    if (e.flares > 0 && feelsHunted(e, world) && world.time - (e.lastBreak ?? -9) > 4) {
+      e.lastBreak = world.time;
+      e.flares -= 1;
+      releaseFlares(world, e, false);
+      e.moves.unshift({ at: world.time, text: 'DROPPED FLARES' });
+      e.moves.length = Math.min(e.moves.length, 3);
+    }
+    if (e.pos[2] > AVENUE.to + 60) begin(e, world, 'climb');
+  } else if (e.move !== 'break' && e.move !== 'limp' && feelsHunted(e, world) && world.time - (e.lastBreak ?? -9) > 5) {
     e.lastBreak = world.time;
     begin(e, world, 'break');
     if (e.flares > 0) {
@@ -92,8 +112,11 @@ function flyShrike(e, world, dt) {
     launchMissile(world, e, 'SHRIKE');
   }
   const move = SHRIKE_MOVES[e.move];
-  steer(e, goalFor(e, world), dt, move.speed, e.move === 'break' ? 1.7 : ENEMY_TYPES.shrike.turn);
-  stayClear(e, world, 22);
+  // Down the avenue she taunts: never far enough ahead to lose you, never close enough to ram.
+  const ahead = e.pos[2] - world.jet.pos[2];
+  const speed = e.move === 'lead' ? clamp(world.jet.speed + (78 - ahead) * 0.7, 92, 165) : move.speed;
+  steer(e, goalFor(e, world), dt, speed, e.move === 'break' ? 1.7 : ENEMY_TYPES.shrike.turn);
+  if (e.move !== 'lead') stayClear(e, world, 22);
   // She flies over the harbour and the city, never far out of it.
   if (Math.hypot(e.pos[0], e.pos[2]) > 3300) steer(e, [0, 260, 0], dt, move.speed, 1.6);
   shrikeGuns(e, world, dt);

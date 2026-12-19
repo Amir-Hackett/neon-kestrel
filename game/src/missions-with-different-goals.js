@@ -4,7 +4,7 @@
 import { add, distance, distanceToSegment, flatDistance, headingVector, scale, sub, normalize } from './vector-math.js';
 import { LANDMARKS, STRIP, surfaceAt } from './city-of-port-vesper.js';
 import { createPirate, steer } from './pirates-and-their-minds.js';
-import { createShrike } from './shrike-the-rival-ace.js';
+import { AVENUE, createShrike } from './shrike-the-rival-ace.js';
 import { turnDiscipline } from './throttle-and-turn-discipline.js';
 import { fuelShare } from './fuel-and-damage-decisions.js';
 
@@ -165,7 +165,7 @@ export const MISSIONS = [
     coach: 'Stay close and slow. They want the medic, not us.',
     medals: [won, { name: 'SMOOTH RIDE', test: (w) => w.medic.hp >= w.medic.maxHp * 0.6 }, disciplined],
     setup(world) {
-      world.medic = ward('MERCY TWO', [-1300, 130, 430], 150, 9, 'medic', { speed: 38 });
+      world.medic = ward('MERCY TWO', [-1300, 130, 430], 240, 9, 'medic', { speed: 38 });
       world.wards = [world.medic];
       world.route = [[-985, 118, 170], [-545, 112, 90], [-545, 108, -725], [-95, 108, -725], [-95, 108, -275], [355, 104, -275], [355, 100, -50], [515, 90, -50]];
       world.legs = world.route.length;
@@ -178,7 +178,7 @@ export const MISSIONS = [
       if (world.route.length === 0) return world.win(`MERCY TWO LANDED WITH ${Math.round((m.hp / m.maxHp) * 100)}% HULL AND A HEARTBEAT ABOARD`);
       steer(m, world.route[0], dt, 38, 0.9);
       const done = world.legs - world.route.length;
-      if (done >= [0, 2, 4][world.wavesSent]) {
+      if (done >= [1, 3, 5][world.wavesSent]) {
         world.wavesSent += 1;
         for (const s of [-1, 0, 1].slice(0, world.wavesSent === 1 ? 2 : 3)) glider(world, add(world.route[Math.min(1, world.route.length - 1)], [s * 60, 130, 120]), { prey: m });
         world.say('tally', `Wave ${world.wavesSent} of 3, going for the medic!`);
@@ -227,20 +227,24 @@ export const MISSIONS = [
     objective: (w) => `PILOTS NETTED ${w.tally.captures} OF 3`,
   },
   {
-    id: 'duel', title: "SHRIKE'S CHALLENGE", district: 'mouth', clock: 300, stars: 3,
-    goal: 'Beat the rival ace over the harbour mouth, one on one.', threats: 'Shrike: guns, missiles, flares',
-    coach: 'Read her panel. She says what she is about to do.',
+    id: 'duel', title: "SHRIKE'S CHALLENGE", district: 'glass', clock: 300, stars: 3,
+    goal: 'Chase the rival ace down the avenue, out over the Long Span, and beat her.', threats: 'Shrike: guns, missiles, flares',
+    coach: 'Read her panel. She says what she is about to do. Towers break her missiles.',
     medals: [won, unhurt, disciplined],
     setup(world) {
-      world.rival = createShrike([-2300, 340, 300], [1, 0, 0], { hp: 320, maxHp: 320, flares: 4 });
+      world.rival = createShrike([AVENUE.x, AVENUE.y + 4, -1010], [0, 0, 1], { hp: 1900, maxHp: 1900, flares: 5, move: 'lead', moveLeft: 14 });
       world.enemies.push(world.rival);
-      world.jet.pos = [-300, 260, 640];
+      Object.assign(world.jet, { pos: [AVENUE.x, AVENUE.y + 12, -1270], fwd: [0, 0, 1], up: [0, 1, 0], speed: 124 });
+      world.rings = [-620, -60, 560].map((z, i) => ({ pos: [AVENUE.x, AVENUE.y - i * 2, z], normal: headingVector(180), radius: 34, passed: false }));
+      // Captain Brack has come to watch. The Tollkeeper hangs back out of the fight, over the bridge.
+      world.enemies.push(createPirate('airship', [-350, 268, 1100], [-1, 0, 0.12], { lockable: false, armoured: true, route: [] }));
     },
     step(world) {
+      stepRings(world);
       if (world.rival.hp <= 0) world.win(`SHRIKE BEATEN WITH ${world.tally.dartsHit} DARTS AND ${world.tally.shotsHit} ROUNDS HOME`);
     },
-    objective: (w) => `SHRIKE ${Math.max(0, Math.round((w.rival.hp / w.rival.maxHp) * 100))}% HULL`,
-    marker: (w) => w.rival.pos,
+    objective: (w) => `BEAT SHRIKE, HER HULL ${Math.max(0, Math.round((w.rival.hp / w.rival.maxHp) * 100))}%`,
+    marker: (w) => (w.rival.move === 'lead' ? w.rings.find((r) => !r.passed && r.pos[2] > w.jet.pos[2])?.pos : null) ?? w.rival.pos,
     late: 'SHRIKE GOT BORED AND FLEW HOME UNBEATEN',
   },
   {
@@ -268,19 +272,19 @@ export const MISSIONS = [
     late: 'THE GANG HELD THE ROOFTOP',
   },
   {
-    id: 'tollkeeper', title: 'THE TOLLKEEPER', district: 'mouth', clock: 330, stars: 3,
+    id: 'tollkeeper', title: 'THE TOLLKEEPER', district: 'mouth', clock: 400, stars: 3,
     goal: 'Stop the boss airship before it reaches City Hall.', threats: '4 engines, 3 gun decks, missiles, 2 gliders',
     coach: 'Engines first, they slow her. Then the vault opens.',
     medals: [won, { name: 'ENGINE SURGEON', test: (w) => w.wonAt <= 200 }, homeMedal],
     setup(world) {
       const ship = createPirate('airship', [-2650, 260, 640], [1, 0, 0], { lockable: false, armoured: true });
-      ship.route = [[-1300, 270, 420], [LANDMARKS.cityHall[0], 340, LANDMARKS.cityHall[2]]];
+      ship.route = [[-1300, 270, 420], [LANDMARKS.cityHall[0], 470, LANDMARKS.cityHall[2]]];
       world.ship = ship;
       world.enemies.push(ship);
       const part = (kind, name, offset, hp, radius, more = {}) => world.enemies.push({ ...createPirate('airship', ship.pos), part: kind, name, offset, hp, maxHp: hp, radius, halfLength: 0, mount: ship, ...more });
       for (const [x, z] of [[-46, -48], [46, -48], [-46, 44], [46, 44]]) part('engine', 'TOLL ENGINE', [x, -10, z], 70, 11);
       for (const [y, z] of [[-44, -56], [-44, 34], [38, -10]]) part('gun', 'GUN DECK', [0, y, z], 90, 10);
-      part('vault', 'THE TOLL VAULT', [0, -50, -10], 190, 13, { lockable: false, armoured: true });
+      part('vault', 'THE TOLL VAULT', [0, -50, -10], 155, 13, { lockable: false, armoured: true });
       world.vault = world.enemies[world.enemies.length - 1];
       for (const s of [-1, 1]) glider(world, [-2300, 300, 640 + s * 200], { prey: null });
     },

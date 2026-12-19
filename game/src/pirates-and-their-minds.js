@@ -11,11 +11,15 @@ export const ENEMY_TYPES = {
   tug: { name: 'WINCH TUG', threat: 'steals trams', hp: 42, radius: 8, speed: 20, turn: 0.5, points: 150, netable: false },
   blimp: { name: 'SMUGGLER BLIMP', threat: 'must not be shot', hp: 120, radius: 13, halfLength: 26, speed: 24, turn: 0.2, points: 0, netable: false },
   flak: { name: 'FLAK CAR', threat: 'bursts over roofs', hp: 63, radius: 9, speed: 0, turn: 0, points: 200, netable: false },
-  shrike: { name: 'SHRIKE', threat: 'rival ace', hp: 250, radius: 8, speed: 118, turn: 1.15, points: 900, netable: false },
+  shrike: { name: 'SHRIKE', threat: 'rival ace', hp: 250, radius: 10, speed: 118, turn: 0.8, points: 900, netable: false, dartShare: 0.55 },
   airship: { name: 'THE TOLLKEEPER', threat: 'boss airship', hp: 900, radius: 34, halfLength: 105, speed: 13, turn: 0.1, points: 2500, netable: false },
 };
 
 let nextId = 1;
+/** Every sortie numbers its pirates from one, so the same seed always flies the same. */
+export function startCountingPirates() {
+  nextId = 1;
+}
 export function createPirate(type, pos, heading = [0, 0, 1], more = {}) {
   const t = ENEMY_TYPES[type];
   return {
@@ -81,12 +85,12 @@ const minds = {
     if (!prey) return steer(e, [0, 300, 4000], dt, e.speed, 1);
     e.prey = prey;
     const orbit = e.age * 0.7 + e.id * 1.7;
-    const near = flatDistance(e.pos, prey.pos) < 95;
-    const goal = [prey.pos[0] + Math.cos(orbit) * 46, prey.pos[1] + 34 + Math.sin(orbit * 1.7) * 8, prey.pos[2] + Math.sin(orbit) * 46];
-    steer(e, goal, dt, near ? 34 : ENEMY_TYPES.drone.speed, 1.5);
+    const near = flatDistance(e.pos, prey.pos) < 130;
+    const goal = [prey.pos[0] + Math.cos(orbit) * 80, prey.pos[1] + 62 + Math.sin(orbit * 1.7) * 12, prey.pos[2] + Math.sin(orbit) * 80];
+    steer(e, goal, dt, near ? 30 : ENEMY_TYPES.drone.speed, 1.5);
     stayClear(e, world, 12);
     e.draining = near;
-    if (near) world.hurtWard(prey, 1.25 * dt, null);
+    if (near) world.hurtWard(prey, 0.65 * dt, null);
   },
 
   glider(e, world, dt) {
@@ -98,7 +102,7 @@ const minds = {
     else if (hunting && !e.shy) goal = add(jet.pos, [Math.cos(around) * 120, 25, Math.sin(around) * 120]);
     steer(e, goal, dt, e.prey ? 74 : ENEMY_TYPES.glider.speed, e.shy ? 1 : 0.8);
     stayClear(e, world, 16);
-    shootBursts(e, world, dt, { range: 560, pause: 2.3, rounds: 5, damage: e.prey ? 2.6 : 3.4, spread: 0.034 });
+    shootBursts(e, world, dt, { range: 560, pause: e.prey ? 3.2 : 2.3, rounds: 5, damage: e.prey ? 1.1 : 2.6, spread: 0.044 });
   },
 
   tug(e, world, dt) {
@@ -142,7 +146,9 @@ function stepMounted(e, world, dt) {
   if (e.part === 'gun') {
     shootBursts(e, world, dt, { range: 760, pause: 2.1, rounds: 5, damage: 3.6, spread: 0.03, speed: 360 });
     e.missileWait = (e.missileWait ?? 5 + (e.id % 3) * 3) - dt;
-    if (e.missileWait < 0 && distance(world.jet.pos, e.pos) < 1100 && canSee(e.pos, world.jet.pos)) {
+    // One of her missiles in the air at a time: each is a fair question, three at once is not.
+    const inTheAir = world.missiles.some((m) => !m.friendly && m.name === ship.name);
+    if (e.missileWait < 0 && !inTheAir && distance(world.jet.pos, e.pos) < 1100 && canSee(e.pos, world.jet.pos)) {
       e.missileWait = 11;
       launchMissile(world, e, 'THE TOLLKEEPER');
     }

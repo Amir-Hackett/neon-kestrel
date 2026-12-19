@@ -104,10 +104,15 @@ vec4 windowWall(vec3 n) {
   wall += vec3(0.34, 0.13, 0.20) * street;
   float edge = min(min(vExtra.x, wide - vExtra.x) - 0.7, high - vExtra.y - 0.9);
   wall *= edge < 0.0 && fuzz.x < 0.4 ? 0.45 : 1.0;
-  vec3 dark = wall * 0.58;
+  // Unlit panes are glass: up high they hold a piece of the sky.
+  vec3 sky = horizonColour(reflect(normalize(vWorld - uEye), n));
+  vec3 dark = mix(wall * 0.58, sky, 0.34 * smoothstep(50.0, 190.0, vWorld.y));
   vec3 sharp = mix(wall, mix(dark, warm * 1.05, on), pane);
-  vec3 soft = mix(wall, mix(dark, vec3(0.95, 0.68, 0.45), 0.40), 0.40);
-  float glow = mix(on * pane * 0.42, 0.10, blur);
+  // On the map (thin haze) the far windows are kept lit, so the whole city reads as a city.
+  float far = 1.0 - smoothstep(0.2, 0.9, uHaze);
+  vec3 soft = mix(wall, mix(dark, mix(vec3(0.95, 0.68, 0.45), warm * 1.1, far), 0.40 + 0.35 * far * on), 0.40 + 0.35 * far);
+  soft *= 1.0 + 0.35 * far;
+  float glow = mix(on * pane * 0.42, 0.10 + 0.22 * far * on, blur);
   return vec4(mix(sharp, soft, blur), glow);
 }
 
@@ -285,7 +290,12 @@ void main() {
     c = mix(vec3(1.0), c, smoothstep(0.1, 0.5, r));
   }
   else if (vKind == 5) a = 1.0;
-  else a = (1.0 - vAt.x * 0.5 - 0.5) * pow(1.0 - abs(vAt.y), 1.2);
+  else {
+    // A searchlight: brightest at the lamp, gone before its far end, with no hard edge anywhere.
+    float out1 = vAt.x * 0.5 + 0.5;
+    float across = 1.0 - abs(vAt.y);
+    a = pow(1.0 - out1, 1.6) * across * across * (3.0 - 2.0 * across) * smoothstep(0.0, 0.04, out1);
+  }
   if (a <= 0.002) discard;
   a *= vColour.a;
   frag = vec4(c * a, a);

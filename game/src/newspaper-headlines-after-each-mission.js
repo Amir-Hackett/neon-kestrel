@@ -16,6 +16,23 @@ export const HEADLINES = {
   hotroof: ['ROOFTOP HOLDS UNDER FIRE', 'ROOFTOP BURNS'],
   tollkeeper: ['NO MORE TOLLS!', 'CITY PAYS THE TOLL'],
 };
+/** Two sentences about this very sortie, every number read from how it was flown. */
+function storyOf(world) {
+  const { tally, condition, outcome, landing, mission } = world;
+  const hull = Math.round(condition.hull);
+  const fuel = Math.round((condition.fuel / condition.fuelMax) * 100);
+  const downed = Object.values(tally.kills).reduce((s, n) => s + n, 0);
+  const saved = tally.locksBroken + tally.shotsStopped;
+  const pirates = downed ? `${downed} pirate machine${downed === 1 ? '' : 's'} came down` : 'Not one shot was needed';
+  if (outcome.won) {
+    const home = landing ? `The dark jet was back on its roof with ${hull}% of its hull and ${fuel}% fuel.` : 'The dark jet left over the harbour without landing.';
+    return `${home} ${saved ? `${pirates}, and the towers stopped ${saved} shot${saved === 1 ? '' : 's'} meant for it.` : `${pirates} in ${Math.round(world.wonAt)} seconds.`}`;
+  }
+  const crew = world.crash ? 'Its crew of two came down by parachute, cross but whole.' : 'The jet got home. The job did not.';
+  const why = condition.fuel <= 0 ? `Witnesses say the afterburner lit the sky for ${Math.round(condition.burnerSeconds)} seconds, then went out.` : `The sortie over ${mission.title === 'FIRST LIGHT' ? 'the Heights' : 'the city'} lasted ${Math.round(outcome.seconds)} seconds.`;
+  return `${why} ${crew}`;
+}
+
 const BYLINES = ['BY PIP OLANDER, OUR WOMAN ON THE ROOF', 'BY GUS FENN, HARBOUR DESK', 'BY PIP OLANDER, FROM A TRAM WINDOW'];
 
 function inkPicture(g, x, y, w, h, won) {
@@ -77,7 +94,7 @@ export function drawNewspaper(g, x, y, w, h, world, tilt) {
   g.fillStyle = INK;
   g.textBaseline = 'alphabetic';
   g.textAlign = 'center';
-  g.font = `900 42px Georgia, "Times New Roman", serif`;
+  g.font = `900 ${Math.min(46, w * 0.086)}px Georgia, "Times New Roman", serif`;
   g.fillText('The Vesper Lantern', w / 2, 50);
   g.fillRect(16, 62, w - 32, 3);
   g.font = `700 15px Georgia, serif`;
@@ -95,14 +112,13 @@ export function drawNewspaper(g, x, y, w, h, world, tilt) {
   }
   lines.forEach((t, i) => g.fillText(t, w / 2, 98 + (i + 1) * size * 1.02));
   const top = 116 + lines.length * size * 1.02;
-  const picture = Math.max(90, h - top - 150);
+  const story = wrapText(g, storyOf(world), w - 48, 19);
+  const picture = Math.max(70, h - top - 48 - story.length * 24);
   inkPicture(g, 20, top, w - 40, picture, won);
   g.textAlign = 'left';
   g.font = `700 14px Georgia, serif`;
   g.fillText(BYLINES[world.mission.stars - 1], 20, top + picture + 22);
   g.font = `800 19px ${TYPE.body}`;
-  wrapText(g, world.outcome.line, w - 44, 20).slice(0, 2).forEach((t, i) => g.fillText(t, 20, top + picture + 48 + i * 24));
-  g.fillStyle = 'rgba(13,10,22,0.35)';
-  for (let k = 0; k < 2; k += 1) for (let r = 0; r < 3; r += 1) g.fillRect(20 + k * (w / 2 - 6), h - 44 + r * 11, (w / 2 - 38) * (r === 2 ? 0.7 : 1), 5);
+  story.forEach((t, i) => g.fillText(t, 20, top + picture + 47 + i * 24));
   g.restore();
 }

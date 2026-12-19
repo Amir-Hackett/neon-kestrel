@@ -1,11 +1,12 @@
 // Everything brief: cannon tracers, dart smoke, wingtip contrails, damage smoke, flares, cartoon
 // explosions, searchlights. Particles live here; the sortie only says what happened and where.
-import { add, along, cross, distance, normalize, scale, sub } from './vector-math.js';
+import { add, along, cross, distance, dot, normalize, scale, smooth, sub } from './vector-math.js';
 import { rightOf } from './throttle-and-turn-discipline.js';
 import { fromLocal } from './vector-math.js';
 
 const KIND = { glow: 0, puff: 1, streak: 2, net: 3, burst: 4, ribbon: 5, beam: 6 };
 const MOST = 900;
+const BEAM = 380;
 const SEARCHLIGHTS = [[-640, 150, -1020], [260, 120, -180], [-900, 90, 60], [880, 60, -1840], [-400, 40, 1500], [600, 40, 1400]];
 
 export function createEffects() {
@@ -28,7 +29,7 @@ export function createEffects() {
       const v = spread(size * 2.6);
       const hot = [[1, 0.82, 0.3], [1, 0.5, 0.14], [0.92, 0.25, 0.16]][i % 3];
       puff(add(pos, scale(v, 0.12)), v, size * (0.3 + Math.random() * 0.4), size * 0.5, 0.35 + Math.random() * 0.4, hot);
-      puff(add(pos, scale(v, 0.1)), add(scale(v, 0.5), [0, size * 0.4, 0]), size * 0.4, size * 0.45, 0.9 + Math.random() * 0.9, [0.28, 0.22, 0.34]);
+      if (i % 2 === 0) puff(add(pos, scale(v, 0.1)), add(scale(v, 0.6), [0, size * 0.5, 0]), size * 0.24, size * 0.26, 0.5 + Math.random() * 0.6, [0.36, 0.26, 0.38], KIND.puff, 0.8);
     }
     for (let i = 0; i < 8; i += 1) puff(pos, spread(size * 9), 0.9, 0, 0.5, [1, 0.8, 0.4], KIND.glow);
   }
@@ -49,7 +50,7 @@ export function createEffects() {
       if (e.type === 'cannon') puff(e.pos, scale(world.jet.velocity, 1), 2.2, 0, 0.05, [1, 0.85, 0.4], KIND.burst);
       else if (e.type === 'enemyShot') puff(e.pos, [0, 0, 0], 2, 0, 0.08, [1, 0.35, 0.3], KIND.burst);
       else if (e.type === 'enemyHit') {
-        puff(e.pos, [0, 0, 0], e.weapon === 'dart' ? 11 : 4.5, 8, 0.14, [1, 0.9, 0.4], KIND.burst);
+        puff(e.pos, [0, 0, 0], e.weapon === 'dart' ? 9 : 2.2, e.weapon === 'dart' ? 8 : 4, 0.12, [1, 0.8, 0.3], KIND.burst);
         for (let i = 0; i < 4; i += 1) puff(e.pos, spread(60), 0.8, 0, 0.35, [1, 0.75, 0.3], KIND.glow);
       } else if (e.type === 'ricochet' || e.type === 'coverHit') for (let i = 0; i < 3; i += 1) puff(e.pos, spread(46), 0.7, 0, 0.3, [1, 0.8, 0.5], KIND.glow);
       else if (e.type === 'blast') explode(e.pos, e.size);
@@ -69,6 +70,14 @@ export function createEffects() {
       else if (e.type === 'ring') puff(e.pos, [0, 0, 0], 34, 60, 0.4, [0.3, 1, 0.9], KIND.glow, 0.7);
       else if (e.type === 'cable') explode(e.pos, 7);
     }
+  }
+
+  /** Fire and smoke standing over a wreck. */
+  function smoulder(world) {
+    if (!world.crash) return;
+    const spot = add(world.crash.pos, [0, 1, 0]);
+    if (Math.random() < 0.5) puff(add(spot, spread(7)), [2, 9 + Math.random() * 5, 1], 1.6, 1.4, 0.7, [[1, 0.82, 0.3], [1, 0.5, 0.14]][Math.random() < 0.5 ? 0 : 1]);
+    if (Math.random() < 0.3) puff(add(spot, [0, 5, 0]), [4, 12, 2], 2.2, 3.2, 2.2, [0.28, 0.22, 0.34]);
   }
 
   function trailJet(world) {
@@ -102,7 +111,11 @@ export function createEffects() {
     }
     for (const e of world.enemies) {
       if (e.type === 'shrike') layTrail(`s${e.id}`, along(e.pos, e.fwd, -9), 0.7, [1, 0.25, 0.5, 0.8], 1.8, false);
-      if (e.hp < e.maxHp * 0.45 && e.hp > 0 && Math.random() < 0.3) puff(e.pos, spread(6), 2, 5, 1, [0.2, 0.16, 0.24], KIND.puff, 0.85);
+      // Shrike's smoke streams up and thin, so it marks her without hiding her.
+      if (e.hp < e.maxHp * 0.45 && e.hp > 0 && Math.random() < 0.3) {
+        if (e.type === 'shrike') puff(along(e.pos, e.fwd, -8), [spread(4)[0], 16, 0], 0.9, 2.2, 0.7, [0.4, 0.34, 0.44], KIND.puff, 0.7);
+        else puff(e.pos, spread(6), 2, 5, 1, [0.2, 0.16, 0.24], KIND.puff, 0.85);
+      }
       if (e.draining && e.prey && Math.random() < 0.5) puff(e.prey.pos, scale(sub(e.pos, e.prey.pos), 1.6), 1.4, 0, 0.6, [0.8, 1, 0.3], KIND.glow);
     }
     for (const f of world.flares) if (Math.random() < 0.8) puff(f.pos, spread(4), 1.1, 2.4, 0.7, [0.86, 0.8, 0.84], KIND.puff, 0.8);
@@ -134,6 +147,25 @@ export function createEffects() {
     card(out, along(a, side, -wide0), along(b, side, -wide1), along(b, side, wide1), along(a, side, wide0), colour, alpha, kind);
   }
 
+  /** How much of a searchlight to show: none near the lens, across the jet, or behind the instruments. */
+  function beamShare(view, lamp, d, jetPos) {
+    let share = 1;
+    const toJet = normalize(sub(jetPos, view.pos));
+    for (let k = 0; k <= 8; k += 1) {
+      const to = sub(along(lamp, d, (BEAM * k) / 8), view.pos);
+      const far = Math.hypot(...to);
+      share = Math.min(share, smooth(420, 800, far));
+      const ahead = dot(to, view.fwd);
+      if (ahead < 0) continue;
+      share = Math.min(share, smooth(0.24, 0.36, Math.acos(Math.min(1, dot(to, toJet) / far))));
+      const x = Math.abs(dot(to, view.right) / ahead);
+      const y = dot(to, view.top) / ahead;
+      const behindPanel = y < -0.3 || (y > 0.26 && x > 0.3);
+      if (behindPanel && x < 1.1 && y < 0.7) share = 0;
+    }
+    return share;
+  }
+
   function collect(world, view, time, night) {
     const smoke = [];
     const glow = [];
@@ -142,12 +174,15 @@ export function createEffects() {
     for (const t of trails.values()) {
       for (let i = 0; i + 1 < t.points.length; i += 1) {
         const [a, b] = [t.points[i], t.points[i + 1]];
-        const fade = 1 - b.age / t.life;
+        // A ribbon the camera is about to fly through would white out the jet: let it thin first.
+        const fade = (1 - b.age / t.life) * smooth(26, 70, Math.min(distance(a.pos, view.pos), distance(b.pos, view.pos)));
+        if (fade <= 0) continue;
         streak(smoke, view, a.pos, b.pos, t.width * (1 + a.age * 1.6), t.width * (1 + b.age * 1.6), t.colour, t.colour[3] * fade, KIND.ribbon);
       }
     }
     const far = (b) => -((b.pos[0] - view.pos[0]) ** 2 + (b.pos[1] - view.pos[1]) ** 2 + (b.pos[2] - view.pos[2]) ** 2);
     for (const b of [...bits].sort((p, q) => far(p) - far(q))) {
+      if (far(b) > -900 && b.size > 3) continue;
       const bright = b.kind === KIND.glow || b.kind === KIND.burst || b.kind === KIND.net;
       billboard(bright ? glow : smoke, view, b.pos, b.size, b.colour, b.alpha * Math.min(1, (b.life / b.full) * 2.2), b.kind);
     }
@@ -159,16 +194,17 @@ export function createEffects() {
     for (const f of world.flares) billboard(glow, view, f.pos, 6, [1, 0.85, 0.6], 1, KIND.glow);
     for (const m of world.missiles) billboard(glow, view, along(m.pos, m.fwd, -2.4), 3.2, m.friendly ? [1, 0.7, 0.3] : [1, 0.3, 0.4], 1, KIND.glow);
     for (const c of world.cables) if (!c.snapped) streak(smoke, view, c.tug.pos, add(world.tram.pos, [0, 4, 0]), 0.45, 0.45, [0.06, 0.04, 0.1], 1, KIND.ribbon);
+    const jet = world.jet;
     SEARCHLIGHTS.forEach(([x, y, z], i) => {
       const swing = time * 0.22 + i * 1.9;
-      const d = normalize([Math.cos(swing) * 0.55, 1, Math.sin(swing * 0.8) * 0.55]);
-      streak(glow, view, [x, y, z], along([x, y, z], d, 620), 3, 46, [0.62, 0.72, 1], 0.07 + night * 0.12, KIND.beam);
+      const d = normalize([Math.cos(swing) * 0.4, 1, Math.sin(swing * 0.8) * 0.4]);
+      const seen = beamShare(view, [x, y, z], d, jet.pos);
+      if (seen > 0.01) streak(glow, view, [x, y, z], along([x, y, z], d, BEAM), 2, 26, [0.62, 0.72, 1], (0.10 + night * 0.16) * seen, KIND.beam);
     });
-    const jet = world.jet;
     if (world.phase !== 'crashing' && world.phase !== 'over') {
       const power = world.condition.fuelOut ? 0 : 0.35 + jet.throttle * 0.4 + (jet.burner ? 0.5 : 0);
       const r = rightOf(jet);
-      for (const s of [-1, 1]) billboard(glow, view, add(along(jet.pos, r, s * 1.36), scale(jet.fwd, -10.4)), 1.6 + power * 2.2, [0.2, 0.9, 0.82], power * 0.55, KIND.glow);
+      for (const s of [-1, 1]) billboard(glow, view, add(along(jet.pos, r, s * 1.36), scale(jet.fwd, -10.4)), 1.6 + power * 2.2, [0.1, 0.8, 0.72], power * 0.28, KIND.glow);
       billboard(glow, view, along(jet.pos, r, -9).map((v, i) => v - jet.fwd[i] * 3.7), 1.5, [1, 0.15, 0.15], 0.85, KIND.glow);
       billboard(glow, view, along(jet.pos, r, 9).map((v, i) => v - jet.fwd[i] * 3.7), 1.5, [0.15, 1, 0.4], 0.85, KIND.glow);
     }
@@ -182,5 +218,5 @@ export function createEffects() {
     hurt = 0;
   }
 
-  return { react, step, collect, clear, explode, shake: () => shake, hurt: () => hurt };
+  return { react, step, smoulder, collect, clear, explode, shake: () => shake, hurt: () => hurt };
 }

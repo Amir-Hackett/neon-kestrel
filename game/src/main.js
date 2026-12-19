@@ -19,6 +19,7 @@ import { buildAllModels, hangarView, hourOf, placeKestrel, sceneItems, showpiece
 import { createRenderer } from './webgl-cel-renderer.js';
 import { createEffects } from './smoke-tracers-and-explosions.js';
 import { paintSignTexture } from './city-mesh-with-lit-windows.js';
+import { createSounds } from './engine-and-weapon-sounds.js';
 
 const LONGEST_FRAME = 0.1;
 const DEMO_MISSIONS = ['hotroof', 'tram', 'firstlight', 'duel'];
@@ -33,6 +34,7 @@ const instruments = createInstruments();
 const effects = createEffects();
 const camera = createChaseCamera();
 const radio = createRadio();
+const sounds = createSounds();
 const book = openLogbook();
 const ui = { buttons: createButtons(), pointer: [0, 0] };
 
@@ -80,6 +82,7 @@ function stepFlightScreen() {
   stepSortie(world, hands, STEP);
   effects.react(world.events, world);
   radio.hear(world.events, world);
+  sounds.react(world.events);
   world.events.length = 0;
   effects.step(world, STEP);
   radio.step(STEP);
@@ -168,10 +171,12 @@ function composeScene() {
     placeKestrel(items, jet, { burning: false, time: t });
     return { view, time: t, night: 0.35, sun: sunAt(0.35), items, smoke: [], glow: [], hurt: 0 };
   }
-  const view = mapCamera(t);
+  const title = game.screen === 'title';
+  // The map slides left of the mission card; the title sits the whole city under the name.
+  const view = title ? mapCamera(t, [-690, 0, -500], 0.58, 1450) : mapCamera(t, [760, 0, -60], 1.34);
   const items = [];
-  if (game.screen === 'title') placeKestrel(items, showpiece(view, t), { time: t, ink: 3.4 });
-  return { view, time: t, night: 0.4, sun: sunAt(0.4), haze: 0.3, items, smoke: [], glow: [], hurt: 0 };
+  if (title) placeKestrel(items, showpiece(view, t), { time: t, ink: 3.4 });
+  return { view, time: t, night: 0, sun: sunAt(0), haze: 0.2, items, smoke: [], glow: [], hurt: 0 };
 }
 
 function fitWindow() {
@@ -221,6 +226,13 @@ function frame(now) {
       game.behind -= STEP;
     }
   }
+  if (game.screen === 'results') {
+    // The sortie is over but its smoke is not: the wreck burns on behind the sheet.
+    effects.smoulder(game.world);
+    effects.step(game.world, dt);
+    game.view = camera.results(game.world, game.time);
+  }
+  sounds.follow(game.screen === 'flight' && !still ? game.world : null);
   paint();
   requestAnimationFrame(frame);
 }
@@ -241,6 +253,8 @@ function openFromAddress() {
     }
   }
 }
+
+for (const first of ['keydown', 'mousedown']) window.addEventListener(first, () => sounds.wake());
 
 window.addEventListener('blur', () => {
   if (game.screen === 'flight' && !game.replay) show('paused');

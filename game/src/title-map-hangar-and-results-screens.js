@@ -79,15 +79,21 @@ function drawMedal(g, x, y, r, earned, index) {
   g.stroke();
 }
 
-function drawPins(g, w, viewProj, book, selected, ui) {
+/** District names and mission pins, kept inside `room` so nothing on the glass covers them. */
+function drawPins(g, w, viewProj, book, selected, ui, room) {
+  const fits = (p) => p && p.x > 30 && p.y > room.top && p.y < room.bottom && p.x < room.right && !room.hides?.(p);
   for (const d of DISTRICTS) {
     const p = project(viewProj, [d.x, 30, d.z], w);
-    if (p) inkText(g, d.name, p.x, p.y + 34, 18, d.colour, 'center');
+    if (!fits(p)) continue;
+    const size = room.words ?? 20;
+    g.font = `${size}px ${TYPE.head}`;
+    const half = g.measureText(d.name).width / 2 + 10;
+    inkText(g, d.name, Math.min(room.right - half, Math.max(half, p.x)), p.y + 34, size, d.colour, 'center');
   }
   MISSIONS.forEach((m, i) => {
     const p = project(viewProj, PIN_SPOTS[m.id], w);
-    if (!p) return;
-    const open = isOpen(book, i);
+    if (!fits(p)) return;
+    const open = selected < 0 || isOpen(book, i);
     const on = i === selected;
     const r = on ? 27 : 20;
     const y = p.y - 30;
@@ -108,7 +114,8 @@ function drawPins(g, w, viewProj, book, selected, ui) {
 }
 
 export function drawTitle(g, w, viewProj, book, ui, time) {
-  drawPins(g, w, viewProj, book, -1, ui);
+  // The jet fills the left of the title, so only the pins clear of it are shown.
+  drawPins(g, w, viewProj, book, -1, ui, { top: 300, bottom: 604, words: 40, right: w - 10, hides: (p) => p.x < w * 0.62 });
   const shade = g.createLinearGradient(0, 0, 0, 330);
   shade.addColorStop(0, 'rgba(13,10,22,0.92)');
   shade.addColorStop(1, 'rgba(13,10,22,0)');
@@ -140,7 +147,7 @@ const CARD = { w: 430, y: 92, h: 606 };
 
 /** The mission card: goal, district, threats, the medals, the crew's advice. */
 export function drawMap(g, w, viewProj, book, ui, selected) {
-  drawPins(g, w, viewProj, book, selected, ui);
+  drawPins(g, w, viewProj, book, selected, ui, { top: 120, bottom: 700, right: w - CARD.w - 30 });
   inkText(g, 'PORT VESPER: CHOOSE A SORTIE', 28, 56, 44, LIT.cream);
   inkText(g, `CREDITS ${book.credits}    MEDALS ${medalsHeld(book)} OF ${MEDAL_COUNT}`, 30, 88, 24, LIT.amber);
   const m = MISSIONS[selected];
@@ -217,31 +224,63 @@ export function drawPause(g, w, ui, world) {
   button(g, ui, w / 2 + 10, 616, 300, 56, 'ESC: CITY MAP', 'map');
 }
 
+/** A big number under its label, each on its own line and each shrunk to fit if it must. */
 function tile(g, x, y, w, h, label, value, colour) {
   panel(g, x, y, w, h, colour);
-  g.font = `64px ${TYPE.head}`;
-  const size = Math.min(64, (64 * (w - 26)) / g.measureText(value).width);
-  inkText(g, value, x + w / 2, y + h - 22, size, colour, 'center');
-  inkText(g, label, x + w / 2, y + 30, 23, LIT.cream, 'center');
+  const fit = (text, most) => {
+    g.font = `${most}px ${TYPE.head}`;
+    return Math.min(most, (most * (w - 28)) / g.measureText(text).width);
+  };
+  inkText(g, label, x + w / 2, y + 34, fit(label, 27), LIT.cream, 'center');
+  inkText(g, value, x + w / 2, y + h - 16, fit(value, h - 58), colour, 'center');
+}
+
+/** Green when it is going well, amber when it is not, red when it is what lost the sortie. */
+const healthOf = (percent) => (percent >= 60 ? LIT.green : percent >= 30 ? LIT.amber : LIT.red);
+
+/** What the numbers of a lost sortie add up to, worst habit first. */
+function whyItWentWrong(world) {
+  const { condition, tally, jet } = world;
+  const facts = [];
+  const burning = Math.round(condition.burnerSeconds);
+  if (burning > 8) facts.push(`BURNER HELD ${burning}s: IT DRINKS FIVE TIMES CRUISE`);
+  if (condition.hitsTaken > tally.scrapes) facts.push(`${condition.hitsTaken - tally.scrapes} HITS TAKEN, LAST FROM ${condition.lastHitBy}`);
+  if (tally.scrapes) facts.push(`${tally.scrapes} WALLS SCRAPED`);
+  if (tally.refuels === 0 && fuelShare(condition) < 0.3) facts.push('NEVER STOPPED AT THE ROOFTOP TO REFUEL');
+  if (turnDiscipline(jet) < 0.5) facts.push(`ONLY ${Math.round(turnDiscipline(jet) * 100)}% OF TURNS AT CORNER SPEED`);
+  return facts.slice(0, 3);
+}
+
+/** What to do differently, for the thing that really cost this sortie; else the mission's own advice. */
+function nextTime(world) {
+  const { condition, mission } = world;
+  if (condition.fuel <= 0) return 'EASE OFF THE BURNER, AND LAND TO REFUEL AT 25%.';
+  if (condition.hull <= 0) return 'PUT A TOWER BETWEEN YOU AND THE GUNS, AND LAND FOR REPAIRS AT 40% HULL.';
+  return mission.coach.toUpperCase();
 }
 
 function tiles(world, pay) {
   const { outcome, tally, condition } = world;
   const downed = Object.values(tally.kills).reduce((s, n) => s + n, 0);
-  if (!outcome.won) return [['TIME ALOFT', `${Math.round(outcome.seconds)}s`, LIT.cream], ['FUEL LEFT', `${Math.round(fuelShare(condition) * 100)}%`, LIT.orange], ['HULL LEFT', `${Math.round(condition.hull)}%`, LIT.red]];
-  return [
-    ['SCORE', outcome.score.toLocaleString('en-US'), LIT.amber], ['TIME TO WIN', `${Math.round(world.wonAt)}s`, LIT.cream], ['DOWN / NETTED', `${downed} / ${tally.captures}`, LIT.red],
-    ['FUEL SAVED', `${Math.round(fuelShare(condition) * 100)}%`, LIT.orange], ['HULL LEFT', `${Math.round(condition.hull)}%`, LIT.teal], ['TURN DISCIPLINE', `${Math.round(turnDiscipline(world.jet) * 100)}%`, LIT.green],
-    ['LANDING BONUS', `+${outcome.bonus}`, LIT.green], ['CREDITS', `+${pay}`, LIT.amber],
-  ];
+  const fuel = Math.round(fuelShare(condition) * 100);
+  const hull = Math.round(condition.hull);
+  if (!outcome.won) return { big: [['TIME ALOFT', `${Math.round(outcome.seconds)}s`, LIT.cream], ['FUEL LEFT', `${fuel}%`, healthOf(fuel)], ['HULL LEFT', `${hull}%`, healthOf(hull)]], small: [] };
+  return {
+    big: [['SCORE', outcome.score.toLocaleString('en-US'), LIT.amber], ['LANDING BONUS', `+${outcome.bonus}`, LIT.green], ['FUEL SAVED', `${fuel}%`, healthOf(fuel)], ['HULL LEFT', `${hull}%`, healthOf(hull)]],
+    small: [`WON IN ${Math.round(world.wonAt)}s`, `${downed} DOWN`, `${tally.captures} NETTED`, `${Math.round(turnDiscipline(world.jet) * 100)}% TURN DISCIPLINE`, `+${pay} CREDITS`],
+  };
 }
 
 /** The sheet after a sortie. A win leads with the paper; a loss leads with what cost it, and Retry. */
 export function drawResults(g, w, world, ui, pay) {
   const { outcome, mission } = world;
   const won = outcome.won;
-  g.fillStyle = won ? 'rgba(16,14,34,0.62)' : 'rgba(34,6,14,0.50)';
-  g.fillRect(0, 0, w, 800);
+  // The scene behind is part of the story, so it is only shaded where words sit on it.
+  const shade = g.createLinearGradient(0, 560, 0, 800);
+  shade.addColorStop(0, 'rgba(13,10,22,0)');
+  shade.addColorStop(0.5, 'rgba(13,10,22,0.72)');
+  g.fillStyle = shade;
+  g.fillRect(0, 560, w, 240);
   g.fillStyle = won ? '#1f8a5a' : '#b3182f';
   g.fillRect(0, 22, w, 132);
   g.fillStyle = INK;
@@ -256,25 +295,33 @@ export function drawResults(g, w, world, ui, pay) {
   drawNewspaper(g, paper.x, paper.y, paper.w, paper.h, world, -0.02);
   const x0 = paper.x + paper.w + 34;
   const wide = w - x0 - 30;
-  const list = tiles(world, pay);
+  const { big, small } = tiles(world, pay);
   const across = won ? 2 : 3;
   const tw = (wide - (across - 1) * 14) / across;
-  const th = won ? 92 : 118;
-  list.forEach(([label, value, colour], i) => tile(g, x0 + (i % across) * (tw + 14), 190 + Math.floor(i / across) * (th + 12), tw, th, label, value, colour));
-  const after = 190 + Math.ceil(list.length / across) * (th + 12);
+  const th = 118;
+  big.forEach(([label, value, colour], i) => tile(g, x0 + (i % across) * (tw + 14), 180 + Math.floor(i / across) * (th + 12), tw, th, label, value, colour));
   if (won) {
+    panel(g, x0, 596, wide, 120, LIT.amber);
     medalsEarned(world).forEach((got, i) => {
       const x = x0 + (i + 0.5) * (wide / 3);
-      drawMedal(g, x, after + 44, 32, got, i);
-      inkText(g, mission.medals[i].name, x, after + 104, Math.min(20, 300 / mission.medals[i].name.length + 4), got ? LIT.cream : '#8a8ba0', 'center');
+      drawMedal(g, x, 626, 24, got, i);
+      inkText(g, mission.medals[i].name, x, 675, Math.min(21, 300 / mission.medals[i].name.length + 5), got ? LIT.cream : '#a5a6ba', 'center');
     });
+    const line = small.join('   ');
+    g.font = `22px ${TYPE.head}`;
+    inkText(g, line, x0 + wide / 2, 705, Math.min(22, (22 * (wide - 30)) / g.measureText(line).width), LIT.amber, 'center');
     button(g, ui, w / 2 - 250, 730, 240, 54, 'ENTER: CITY MAP', 'map', { hot: true });
     button(g, ui, w / 2 + 10, 730, 240, 54, 'R: FLY IT AGAIN', 'retry');
   } else {
-    inkText(g, 'NEXT TIME', x0, after + 44, 26, LIT.amber);
-    wrapText(g, mission.coach, wide, 25).forEach((t, i) => inkText(g, t, x0, after + 78 + i * 31, 25, LIT.cream, 'left', TYPE.body, 4));
-    button(g, ui, x0, 560, wide, 92, 'R: RETRY', 'retry', { hot: true, size: 56 });
-    button(g, ui, x0, 668, wide, 46, 'ENTER: CITY MAP', 'map');
+    const facts = whyItWentWrong(world);
+    const tip = wrapText(g, `NEXT TIME: ${nextTime(world)}`, wide - 30, 25, TYPE.head);
+    const high = facts.length * 36 + tip.length * 30 + 22;
+    const y0 = 632 - high;
+    panel(g, x0, y0, wide, high, LIT.red);
+    facts.forEach((t, i) => inkText(g, t, x0 + 16, y0 + 36 + i * 36, 29, '#ffd9d9'));
+    tip.forEach((t, i) => inkText(g, t, x0 + 16, y0 + 34 + facts.length * 36 + i * 30, 25, LIT.amber));
+    button(g, ui, x0, 644, wide * 0.64, 84, 'R: RETRY', 'retry', { hot: true, size: 54 });
+    button(g, ui, x0 + wide * 0.64 + 14, 644, wide * 0.36 - 14, 84, 'ENTER: MAP', 'map', { size: 30 });
   }
 }
 

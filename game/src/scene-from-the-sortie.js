@@ -12,7 +12,8 @@ import { place } from './webgl-cel-renderer.js';
 /** How far each sortie's evening has gone: 0 is low sun, 1 is full night. */
 const HOUR = { firstlight: 0, docks: 0.3, blimp: 0.85, tram: 0.1, mercy: 0.6, deadair: 0.4, alive: 1, duel: 0, hotroof: 0.06, tollkeeper: 0.35 };
 export const hourOf = (missionId) => HOUR[missionId] ?? 0.2;
-export const sunAt = (night) => normalize([-0.95, mix(0.125, 0.03, night), 0.24]);
+/** South-west, over the harbour mouth: ahead of the avenue and off the shoulder of the approach. */
+export const sunAt = (night) => normalize([-0.62, mix(0.135, 0.03, night), 0.78]);
 
 const INK_NEAR = 2.6;
 const INK_FAR = 1.8;
@@ -40,9 +41,10 @@ export function placeKestrel(items, jet, { darts = 4, burning = true, time = 0, 
 }
 
 function placePirate(items, e, time) {
-  const tint = e.hitFlash > 0 ? [1, 1, 0.85, e.hitFlash * 0.75] : null;
+  const tint = e.hitFlash > 0 ? [1, 0.95, 0.7, e.hitFlash * 0.4] : null;
   const model = e.mount ? { engine: 'engine', gun: 'gun', vault: 'vault' }[e.part] : e.type;
-  items.push(place(model, e.pos, e.fwd, e.up, 1, e.halfLength ? INK_NEAR : INK_FAR, e.part === 'engine' || e.part === 'gun' || e.part === 'vault' ? tint : tint));
+  // The ace flies a big machine: she has to be known at a glance from a hundred metres.
+  items.push(place(model, e.pos, e.fwd, e.up, e.type === 'shrike' ? 1.45 : 1, e.halfLength ? INK_NEAR : INK_FAR, tint));
   if (e.type === 'glider' || e.type === 'tug') {
     const spun = rotateAbout(normalize(cross(e.up, cross(e.fwd, e.up))), e.up, time * 23 + e.id);
     items.push(place('rotor', along(e.pos, e.up, 3.6), spun, e.up, e.type === 'tug' ? 1.15 : 1, 1.2));
@@ -58,6 +60,10 @@ export function sceneItems(world, time) {
   if (world.phase !== 'crashing' && !(world.phase === 'over' && world.crash)) {
     placeKestrel(items, jet, { darts: world.loadout.dart, burning: !world.condition.fuelOut, time });
   } else {
+    // The wreck lies nose-down where it stopped, scorched; its crew hang over it.
+    const { pos, fwd } = world.crash;
+    const nose = normalize([fwd[0], -0.32, fwd[2]]);
+    items.push(place('kestrel', add(pos, [0, 0.6, 0]), nose, normalize([0.34, 1, 0.16]), 1, INK_NEAR, [0.06, 0.04, 0.08, 0.35]));
     // Two parachutes: in this city the crew always walks away.
     const age = world.phaseTime;
     for (const s of [-1, 1]) items.push(place('chute', add(world.crash.pos, [s * 13, 30 - Math.min(age, 4.2) * 2.4, s * 6]), normalize([Math.sin(time), 0, -1]), normalize([Math.sin(time * 1.3 + s) * 0.14, 1, 0]), 1, INK_NEAR));
@@ -71,7 +77,10 @@ export function sceneItems(world, time) {
   for (const m of world.missiles) items.push(place('dart', m.pos, m.fwd, Math.abs(m.fwd[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0], m.friendly ? 1.3 : 1.7, 1.6, m.friendly ? null : [1, 0.2, 0.3, 0.6]));
   const next = world.rings.find((r) => !r.passed);
   for (const r of world.rings) if (!r.passed) placeRing(items, r, r === next ? TEAL : [0.35, 0.3, 0.6, 1], time, r === next);
-  if (wantsToLand(world) && world.phase === 'flying') for (const r of approachRings(jet)) placeRing(items, r, GREEN, time, false);
+  if (wantsToLand(world) && world.phase === 'flying') {
+    // A ring about to slide past the lens would only be a glare, so it bows out first.
+    for (const r of approachRings(jet)) if (Math.abs(r.pos[0] - jet.pos[0]) > 45) placeRing(items, r, GREEN, time, false);
+  }
   if (world.falling) placeRing(items, { pos: world.tram.pos, normal: [0, 0, 1], radius: 16 }, AMBER, time, true);
   return items;
 }
@@ -86,7 +95,7 @@ function placeRing(items, ring, tint, time, live) {
 export function showpiece(view, time) {
   const right = normalize(cross(view.fwd, view.up));
   const top = cross(right, view.fwd);
-  const pos = add(add(along(view.pos, view.fwd, 30), scale(right, -4 + Math.sin(time * 0.5) * 0.7)), scale(top, -2.4 + Math.sin(time * 0.8) * 0.4));
+  const pos = add(add(along(view.pos, view.fwd, 34), scale(right, -6 + Math.sin(time * 0.5) * 0.7)), scale(top, -0.9 + Math.sin(time * 0.8) * 0.4));
   const nose = normalize(add(add(scale(view.fwd, 0.42), scale(right, 0.86)), scale(top, 0.16)));
   const side = normalize(cross(nose, add(top, add(scale(right, 0.18), scale(view.fwd, -0.62)))));
   return { pos, fwd: nose, up: cross(side, nose), throttle: 0.9, burner: false, gear: 0 };

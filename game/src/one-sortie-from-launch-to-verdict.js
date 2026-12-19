@@ -6,7 +6,7 @@ import { createFlightState, stepFlight, turnDiscipline } from './throttle-and-tu
 import { burnFuel, createCondition, handlingLeft, isBingo, isServiced, landingWorth, refuelAndRepair, takeDamage } from './fuel-and-damage-decisions.js';
 import { catapult, findContact, judgeTouchdown, rollOut, scrapeAlong, whatCostIt } from './landings-and-crashes-that-read.js';
 import { createLoadout, skinDistance, stepWeapons } from './weapons-cannon-darts-net-flares.js';
-import { ENEMY_TYPES, stepPirates } from './pirates-and-their-minds.js';
+import { ENEMY_TYPES, startCountingPirates, stepPirates } from './pirates-and-their-minds.js';
 import { missionById } from './missions-with-different-goals.js';
 
 export const STEP = 1 / 60;
@@ -25,12 +25,13 @@ export function createSortie({ missionId, seed = 1, upgrades = NO_UPGRADES }) {
     condition: createCondition(upgrades), loadout: createLoadout(upgrades),
     enemies: [], shots: [], missiles: [], nets: [], flares: [], wards: [], rings: [], cables: [],
     lock: { target: null, share: 0, held: false, hidden: false },
-    tally: { points: 0, kills: {}, captures: 0, shotsFired: 0, shotsHit: 0, dartsFired: 0, dartsHit: 0, netsFired: 0, scrapes: 0, refuels: 0 },
+    tally: { points: 0, kills: {}, captures: 0, shotsFired: 0, shotsHit: 0, dartsFired: 0, dartsHit: 0, netsFired: 0, scrapes: 0, refuels: 0, locksBroken: 0, shotsStopped: 0 },
     events: [], rival: null, mustLand: false, missionWon: false, wonAt: 0, decided: '', landing: null, crash: null, outcome: null,
     phaseTime: 0, bingoCalled: false,
   };
   Object.assign(world, worldVerbs(world));
   catapult(world.jet);
+  startCountingPirates();
   mission.setup(world);
   world.emit('launch', {});
   return world;
@@ -73,7 +74,8 @@ function worldVerbs(world) {
     },
     hurtEnemy(e, amount, weapon, pos) {
       if (e.armoured) return world.emit('ricochet', { pos });
-      e.hp -= amount;
+      // Shrike's plating shrugs off part of a dart, so beating her takes guns as well.
+      e.hp -= amount * (weapon === 'dart' ? ENEMY_TYPES[e.type]?.dartShare ?? 1 : 1);
       e.hitFlash = 1;
       world.emit('enemyHit', { pos, enemy: e, weapon });
       if (e.hp <= 0) {
@@ -114,7 +116,7 @@ function crashJet(world, contactReason) {
   world.phase = 'crashing';
   world.phaseTime = 0;
   world.decided = whatCostIt(world.jet, world.condition, contactReason);
-  world.crash = { reason: world.decided, pos: [...world.jet.pos], speed: world.jet.speed };
+  world.crash = { reason: world.decided, pos: [...world.jet.pos], fwd: [...world.jet.fwd], speed: world.jet.speed };
   world.emit('crash', { pos: world.jet.pos, reason: world.decided });
 }
 
@@ -211,6 +213,7 @@ export function stepSortie(world, controls, dt = STEP) {
   if (world.outcome) return;
   stepPirates(world, dt);
   stepWeapons(world, dt);
+  noticeCover(world);
   for (const e of world.events) if (e.type === 'caught' && !e.seen) {
     e.seen = true;
     world.mission.caught?.(world);
@@ -229,6 +232,14 @@ export function approachRings(jet) {
   return [300, 700, 1150].map((d) => ({ pos: [STRIP.x + side * (STRIP.halfLength + d), STRIP.y + 6 + (d + 60) * 0.075, STRIP.z], normal: [-side, 0, 0], radius: 30, approach: true }));
 }
 export const wantsToLand = (world) => world.mustLand || world.missionWon || world.bingoCalled || world.jet.gearDown;
+
+/** Say so when a tower has just saved the jet; a broken lock outranks a stopped round. */
+function noticeCover(world) {
+  for (const e of world.events) {
+    if (e.type === 'lockBroken') world.notice = { text: 'LOCK BROKEN: TOWER', at: world.time, strong: true };
+    else if (e.saved && !(world.notice && world.time - world.notice.at < 2.5)) world.notice = { text: 'SHOTS STOPPED: TOWER', at: world.time, strong: false };
+  }
+}
 
 /** Is the jet using the city as cover from its nearest shooter right now? */
 export function coverNow(world) {

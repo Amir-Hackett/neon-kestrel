@@ -6,8 +6,8 @@ import { createMeshBuilder, MATERIAL, rgb } from './low-poly-mesh-builder.js';
 const PAINT = {
   slate: rgb('#33475f'), slateLight: rgb('#45607d'), slateDark: rgb('#22303f'), belly: rgb('#2a394b'),
   orange: rgb('#d9641e'), cream: rgb('#f0dfb8'), dark: rgb('#151b26'), yellow: rgb('#f4b81e'),
-  gold: rgb('#f2a71c'), metal: rgb('#59636f'), metalDark: rgb('#2a2f38'), teal: rgb('#3df5dc'),
-  red: rgb('#ff2b2b'), green: rgb('#2bff6a'), white: rgb('#e8e8e8'),
+  gold: rgb('#f2a71c'), metal: rgb('#4a535f'), metalDark: rgb('#2a2f38'), teal: rgb('#17b9a6'),
+  red: rgb('#ff2b2b'), green: rgb('#2bff6a'), white: rgb('#a6f7ea'),
 };
 
 /** An eight-cornered body section: flat top, hard chines at the widest point, flat belly. */
@@ -122,14 +122,6 @@ function buildTail(m) {
     // Flat straight-edged tailplanes and small canards.
     m.blade([s * 2.2, -0.02, 6.2], [s * 2.2, -0.02, 9.1], [s * 5.7, -0.02, 8.6], [s * 5.7, -0.02, 9.9], 0.24, 0.1, [{ to: 0.74, colour: PAINT.slate }, { to: 1, colour: PAINT.orange }]);
     m.blade([s * 1.2, 0.36, -5.7], [s * 1.2, 0.36, -4.1], [s * 3.3, 0.36, -4.0], [s * 3.3, 0.36, -3.2], 0.16, 0.08, [{ to: 0.7, colour: PAINT.slateLight }, { to: 1, colour: PAINT.cream }]);
-    // A falcon's talon mark on each fin: three straight slashes.
-    for (let k = 0; k < 3; k += 1) {
-      const z = 5.2 + k * 0.62;
-      m.block([
-        [s * 2.32, 1.5, z], [s * 2.32, 1.5, z + 0.26], [s * 2.62, 2.4, z + 0.86], [s * 2.62, 2.4, z + 0.66],
-        [s * 2.12, 1.5, z], [s * 2.12, 1.5, z + 0.26], [s * 2.42, 2.4, z + 0.86], [s * 2.42, 2.4, z + 0.66],
-      ], PAINT.cream);
-    }
   });
 }
 
@@ -141,8 +133,9 @@ function buildEngines(m) {
     m.loft([ring(3.4, 1.12), ring(7.6, 1.24)], PAINT.slateDark, MATERIAL.paint, { capEnd: false });
     m.loft([ring(7.6, 1.3), ring(8.1, 1.3)], PAINT.orange, MATERIAL.paint, { capEnd: false });
     m.loft([ring(8.1, 1.24), ring(9.9, 0.98)], (k, i) => (i % 2 ? PAINT.metal : PAINT.metalDark), MATERIAL.metal, { capStart: false, capEnd: false });
-    m.loft([ring(9.7, 0.94), ring(9.72, 0.9)], PAINT.teal, MATERIAL.glow);
-    m.loft([ring(9.73, 0.42), ring(9.78, 0.38)], PAINT.white, MATERIAL.glow);
+    m.loft([ring(9.6, 0.94), ring(9.62, 0.9)], rgb('#0a5f5a'), MATERIAL.glow);
+    m.loft([ring(9.66, 0.62), ring(9.7, 0.58)], PAINT.teal, MATERIAL.glow);
+    m.loft([ring(9.73, 0.3), ring(9.78, 0.26)], PAINT.white, MATERIAL.glow);
   });
 }
 
@@ -184,7 +177,7 @@ export function buildFlames() {
   m.bothSides((s) => {
     const ring = (z, r) => ({ z, ring: m.circle(r, 10, -0.28, s * 1.36) });
     m.loft([ring(0, 0.86), ring(0.28, 0.7), ring(1, 0.03)], PAINT.teal, MATERIAL.glow);
-    m.loft([ring(0.02, 0.5), ring(0.62, 0.03)], PAINT.white, MATERIAL.glow);
+    m.loft([ring(0.02, 0.42), ring(0.62, 0.03)], rgb('#b8fff2'), MATERIAL.glow);
   });
   return m.finish();
 }

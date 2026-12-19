@@ -58,51 +58,61 @@ function box(x, z, hx, hz, y0, y1, kind, name = '', tint = 0) {
 }
 
 function sign(x, y, z, axis, side, w, h) {
-  SIGNS.push({ x, y, z, axis, side, w, h, word: Math.floor(dice.next() * SIGN_WORDS) });
+  // Dealt like cards, not diced, so one street never shows the same word three times running.
+  const word = (SIGNS.length * 3 + Math.floor(dice.next() * 2)) % SIGN_WORDS;
+  SIGNS.push({ x, y, z, axis, side, w, h, word });
 }
 
 const TOWER_NAMES = ['THE MERIDIAN', 'HALCYON TOWER', 'THE LOOKING GLASS', 'CORVANE HOUSE', 'THE ASTERIA', 'PIKE & LOOM', 'VESPER TRUST', 'THE TALL SISTER', 'ORRERY PLACE', 'THE CANDLEWICK'];
 
-function buildTower(x, z) {
-  const core = Math.hypot(x + 150, z + 450);
-  const tall = 60 + 265 * Math.exp(-(core * core) / (430 * 430)) * dice.range(0.62, 1.18) + dice.range(0, 34);
-  const hx = dice.range(33, 43);
-  const hz = dice.range(33, 43);
+/**
+ * One glass tower: a wide foot, one or two steps back, a mast with a red lamp. `towards` is -1 or 1
+ * when an avenue runs past that side; its neon then hangs out over the street.
+ */
+function raiseTower(x, z, tall, hx, hz, towards = 0) {
   const tint = Math.floor(dice.next() * 5);
   const name = dice.pick(TOWER_NAMES);
+  const top = GROUND + tall;
+  const steps = tall > 200 ? [0.5, 0.8, 1] : tall > 120 ? [0.68, 1] : [1];
+  let foot = GROUND;
+  steps.forEach((share, i) => {
+    const roof = GROUND + tall * share;
+    const slim = 1 - i * 0.2;
+    box(x, z, hx * slim, hz * slim, foot, roof, 'tower', name, tint);
+    foot = roof;
+  });
   if (tall > 150) {
-    const step = GROUND + tall * dice.range(0.55, 0.75);
-    box(x, z, hx, hz, GROUND, step, 'tower', name, tint);
-    box(x, z, hx * 0.74, hz * 0.74, step, GROUND + tall, 'tower', name, tint);
-    if (dice.next() < 0.6) {
-      box(x, z, 2, 2, GROUND + tall, GROUND + tall + dice.range(26, 58), 'spire', name);
-      LAMPS.push({ x, y: GROUND + tall + 40, z, colour: 'red' });
-    }
-  } else {
-    box(x, z, hx, hz, GROUND, GROUND + tall, 'tower', name, tint);
+    const mast = dice.range(26, 54);
+    box(x, z, 2, 2, top, top + mast, 'spire', name);
+    LAMPS.push({ x, y: top + mast + 2, z, colour: 'red' });
   }
-  const face = dice.next();
-  const signHeight = dice.range(30, 62);
-  const y = GROUND + Math.min(tall * 0.5, 120);
-  if (face < 0.34) sign(x + hx + 1.5, y, z, 'x', 1, 15, signHeight);
-  else if (face < 0.6) sign(x - hx - 1.5, y, z, 'x', -1, 15, signHeight);
-  else if (face < 0.85) sign(x, y, z + hz + 1.5, 'z', 1, 15, signHeight);
+  const signHigh = Math.min(tall * 0.36, dice.range(48, 84));
+  const y = GROUND + tall * steps[0] - signHigh * 0.5 - 8;
+  if (towards) sign(x + towards * (hx + 10), y, z + dice.range(-18, 18), 'blade', towards, 16, signHigh);
+  else if (dice.next() < 0.5) sign(x, y, z + hz + 1.5, 'z', 1, 15, signHigh);
+}
+
+/** Downtown is tallest round City Hall, and nowhere along its avenues lower than a jet wants to fly. */
+function buildTower(x, z, towards) {
+  const core = Math.hypot(x + 150, z + 450);
+  const tall = 96 + 190 * Math.exp(-(core * core) / (480 * 480)) * dice.range(0.75, 1.2) + dice.range(0, 70);
+  raiseTower(x, z, tall, dice.range(33, 43), dice.range(33, 43), towards);
 }
 
 /** Downtown: towers in threes, with avenues between them wide enough to fly. */
 function buildGlassMile() {
-  const columns = [-900, -770, -640, -450, -320, -190, 0, 130, 260, 450, 580];
+  const columns = [-900, -770, -640, -450, -330, -208, 18, 140, 260, 450, 580];
   const rows = [-1080, -950, -820, -630, -500, -370, -180, -50, 80];
   for (const x of columns) {
     for (const z of rows) {
       if (x === 450 && z === -50) continue;
-      buildTower(x, z);
+      buildTower(x, z, [-640, -208, 260].includes(x) ? 1 : [-450, 18, 450].includes(x) ? -1 : 0);
     }
   }
   box(515, -50, 52, 40, GROUND, 66, 'tower', 'ST BRANNOCK HOSPITAL', 4);
   for (const x of [-985, -545, -95, 355, 665]) ROADS.push({ x0: x, z0: -1150, x1: x, z1: 170, width: 46 });
   for (const z of [-1150, -725, -275, 160]) ROADS.push({ x0: -985, z0: z, x1: 665, z1: z, width: 46 });
-  for (const x of [-835, -705, -385, -255, 65, 195, 515]) ROADS.push({ x0: x, z0: -1150, x1: x, z1: 160, width: 18 });
+  for (const x of [-835, -705, -390, -269, 79, 200, 515]) ROADS.push({ x0: x, z0: -1150, x1: x, z1: 160, width: 18 });
   for (const z of [-1015, -885, -565, -435, -115, 15]) ROADS.push({ x0: -985, z0: z, x1: 665, z1: z, width: 18 });
 }
 
@@ -188,9 +198,14 @@ function buildHangarHeights() {
     for (let z = -2180; z < -960; z += 128) {
       const nearStrip = Math.abs(z - STRIP.z) < 120;
       if (nearStrip && Math.abs(x - STRIP.x) < STRIP.halfLength + 60) continue;
-      const tall = nearStrip ? dice.range(18, 44) : dice.range(34, 92);
-      const b = box(x, z, dice.range(32, 44), dice.range(32, 44), GROUND, GROUND + tall, 'house', 'A HEIGHTS TENEMENT', Math.floor(dice.next() * 5));
-      if (!nearStrip && dice.next() < 0.5) sign(x, GROUND + tall * 0.6, b.z1 + 1.5, 'z', 1, 40, 16);
+      if (nearStrip) {
+        box(x, z, dice.range(32, 44), dice.range(32, 44), GROUND, GROUND + dice.range(30, 44), 'block', 'A HEIGHTS TENEMENT', Math.floor(dice.next() * 5));
+        continue;
+      }
+      // The two rows that face the strip make a canyon of the approach; behind them the roofs fall away.
+      const row = Math.abs(z - STRIP.z);
+      const tall = row < 300 ? dice.range(150, 262) : row < 440 ? dice.range(90, 190) : dice.range(50, 130);
+      raiseTower(x, z, tall, dice.range(32, 42), dice.range(32, 42));
     }
   }
   box(STRIP.x, STRIP.z, STRIP.halfLength, STRIP.halfWidth + 5, GROUND, STRIP.y, 'hangar', 'THE ROOFTOP STRIP', 2);
@@ -235,6 +250,7 @@ for (const b of BOXES) {
   }
 }
 const NOTHING = [];
+const TALLEST = BOXES.reduce((top, b) => Math.max(top, b.y1), 0);
 const boxesAt = (x, z) => cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NOTHING;
 
 export const isLand = (x, z) => LAND.some((l) => x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1);
@@ -267,7 +283,7 @@ export function firstBlock(a, b) {
     const t = i / steps;
     const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
     if (p[1] < 0) return { point: p, box: null };
-    const hit = p[1] < 400 ? solidAt(p) : null;
+    const hit = p[1] < TALLEST ? solidAt(p) : null;
     if (hit) return { point: p, box: hit };
   }
   return null;

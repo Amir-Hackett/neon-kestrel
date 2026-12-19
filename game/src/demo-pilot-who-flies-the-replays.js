@@ -1,8 +1,10 @@
 // The demo pilot. It sees the same world the player does and answers with the same controls object, so
 // the title's demo sorties, the replays and the play-tests all run through the real game loop.
 import { add, along, clamp, distance, dot, normalize, sub, wrapAngle } from './vector-math.js';
-import { STRIP, highestRoof } from './city-of-port-vesper.js';
+import { STRIP, firstBlock, highestRoof } from './city-of-port-vesper.js';
 import { FLIGHT, bankOf, rightOf } from './throttle-and-turn-discipline.js';
+import { isBingo } from './fuel-and-damage-decisions.js';
+import { AVENUE } from './shrike-the-rival-ace.js';
 import { approachNumbers, LANDING } from './landings-and-crashes-that-read.js';
 import { incoming, leadPoint, LOCK, WEAPONS } from './weapons-cannon-darts-net-flares.js';
 import { IDLE_CONTROLS } from './one-sortie-from-launch-to-verdict.js';
@@ -29,7 +31,9 @@ function flyAt(world, c, goal, { low = false, speed = 128 } = {}) {
   const bank = bankOf(jet);
   c.bank = clamp(off * 2.1, -1, 1);
   const climb = clamp((wantPitch - pitchOf(jet)) * 3.2, -1, 1);
-  c.pitch = clamp(climb * Math.max(0.25, Math.cos(bank)) + Math.abs(Math.sin(bank)) * clamp(Math.abs(off) * 1.1, 0, 0.9), -1, 1);
+  // Pull through the turn, but not while the nose is already above where it should be.
+  const pull = clamp(Math.abs(off) * 1.1, 0, 0.9) * clamp(1 + climb * 2.2, 0, 1);
+  c.pitch = clamp(climb * Math.max(0.25, Math.cos(bank)) + Math.abs(Math.sin(bank)) * pull, -1, 1);
   holdSpeed(jet, c, speed);
   return Math.abs(off);
 }
@@ -78,28 +82,40 @@ function shootAt(world, c, target) {
   const far = distance(target.pos, jet.pos);
   const aim = normalize(sub(leadPoint(jet.pos, target, WEAPONS.cannon.speed), jet.pos));
   const on = dot(aim, jet.fwd);
-  if (lock.target === target && lock.share > 0.93 && loadout.dart > 0 && world.time - (world.lastDart ?? -9) > 2.2 && far > 120 && target.type !== 'drone') {
+  if (lock.target === target && lock.share > 0.93 && loadout.dart > 0 && world.time - (world.lastDart ?? -9) > 2.2 && far > 120 && (target.type !== 'drone' || far > 350)) {
     if (lock.share >= LOCK.beatsFlares) c.dart = true;
     if (c.dart) world.lastDart = world.time;
   }
-  c.fire = on > 0.993 && far < 640;
+  // Small things are only worth rounds from close in.
+  c.fire = target.type === 'drone' ? on > 0.997 && far < 330 : on > 0.993 && far < 640;
 }
 
 /** Chase a target, extending away when it is too close to turn onto. */
-function hunt(world, c, target, { shoot = true } = {}) {
+function hunt(world, c, target, { shoot = true, overRoofs = false } = {}) {
   const jet = world.jet;
   const far = distance(target.pos, jet.pos);
   const behind = dot(normalize(sub(target.pos, jet.pos)), jet.fwd) < 0.2;
-  if ((far < 190 && behind) || far < 70) world.extend = world.time + 2.4;
-  if (world.time < (world.extend ?? 0)) return flyAt(world, c, along(add(jet.pos, [0, 40, 0]), jet.fwd, 400), { speed: 150 });
   const slow = target.halfLength || (target.speed ?? 0) < 40;
-  flyAt(world, c, leadPoint(jet.pos, target, WEAPONS.cannon.speed), { low: far < 420 && target.pos[1] > 60 && jet.pos[1] > target.pos[1] - 10, speed: far > 700 ? 172 : slow ? 100 : 122 });
+  const still = target.type === 'dish' || target.type === 'flak' || target.type === 'tug' || target.mount;
+  if ((far < 260 && behind) || far < (target.mount ? 270 : still ? 190 : 80)) {
+    world.extend = world.time + (still ? 3.4 : 2.4);
+    world.breakTo = add(along(jet.pos, rightOf(jet), still ? 420 : 0), [jet.fwd[0] * 300, target.mount ? 150 : 60, jet.fwd[2] * 300]);
+    if (target.mount) {
+      // Break outward from the airship's flank, never across it.
+      const out = normalize(sub(jet.pos, target.mount.pos));
+      world.breakTo = add(jet.pos, [out[0] * 600, 120, out[2] * 600]);
+    }
+  }
+  if (world.time < (world.extend ?? 0)) return flyAt(world, c, still ? world.breakTo : [jet.pos[0] + jet.fwd[0] * 400, clamp(jet.pos[1] + 30, 60, 420), jet.pos[2] + jet.fwd[2] * 400], { speed: 150 });
+  // Only fly below the roofline when nothing solid stands on the line to the target.
+  const clear = target.type === 'drone' ? firstBlock(jet.pos, target.pos) === null && target.pos[1] > 60 : firstBlock(jet.pos, along(target.pos, jet.fwd, 60)) === null && firstBlock(jet.pos, along(jet.pos, jet.fwd, jet.speed * (target.type === 'drone' ? 0.9 : 2.4))) === null;
+  flyAt(world, c, leadPoint(jet.pos, target, WEAPONS.cannon.speed), { low: !overRoofs && far < 520 && clear && jet.pos[1] > 45, speed: far > 700 ? 172 : slow ? 100 : 122 });
   if (shoot) shootAt(world, c, target);
   return undefined;
 }
 
-function netIt(world, c, target, reach = 380) {
-  hunt(world, c, target, { shoot: false });
+function netIt(world, c, target, reach = 380, overRoofs = false) {
+  hunt(world, c, target, { shoot: false, overRoofs });
   const want = normalize(sub(target.pos, world.jet.pos));
   if (world.loadout.net > 0 && dot(want, world.jet.fwd) > 0.965 && distance(target.pos, world.jet.pos) < reach && world.time - (world.lastNet ?? -9) > 1.8) {
     world.lastNet = world.time;
@@ -111,6 +127,9 @@ const nearest = (world, test) => world.enemies.filter((e) => e.hp > 0 && test(e)
 const holdTarget = (world, c, target) => {
   if (world.lock.target !== target && world.tick % 10 === 0) c.cycle = true;
 };
+
+/** Between the walls of the Glass Mile's main street, heading for the bridge. */
+const inTheAvenue = (jet) => jet.pos[2] > AVENUE.from - 140 && jet.pos[2] < AVENUE.to + 40 && Math.abs(jet.pos[0] - AVENUE.x) < 62 && jet.pos[1] < 260 && jet.fwd[2] > 0.3;
 
 const plans = {
   firstlight(world, c) {
@@ -137,7 +156,7 @@ const plans = {
     const prey = nearest(world, (e) => e.type === 'glider');
     if (world.loadout.net === 0) return flyApproach(world, c);
     holdTarget(world, c, prey);
-    return netIt(world, c, prey, 260);
+    return netIt(world, c, prey, 300, true);
   },
   tollkeeper(world, c) {
     const part = nearest(world, (e) => e.part === 'engine') ?? (world.vault.hp > 0 ? world.vault : null);
@@ -149,7 +168,8 @@ const plans = {
     const raider = world.enemies.filter((e) => e.hp > 0).sort((a, b) => distance(a.pos, world.medic.pos) - distance(b.pos, world.medic.pos))[0];
     if (raider) {
       holdTarget(world, c, raider);
-      return hunt(world, c, raider);
+      // The raiders circle down among the towers: shoot from above the roofs, never follow them in.
+      return hunt(world, c, raider, { overRoofs: true });
     }
     const around = world.time * 0.4;
     return flyAt(world, c, add(world.medic.pos, [Math.cos(around) * 240, 150, Math.sin(around) * 240]), { speed: 105 });
@@ -159,6 +179,21 @@ const plans = {
     if (!dish) return undefined;
     holdTarget(world, c, dish);
     return hunt(world, c, dish);
+  },
+  duel(world, c) {
+    const { jet, rival } = world;
+    if (inTheAvenue(jet)) {
+      // Down the street behind her: hold the middle, drift toward her line, shoot when it is there.
+      const far = distance(rival.pos, jet.pos);
+      const x = AVENUE.x + clamp(rival.pos[0] - AVENUE.x, -16, 16);
+      holdTarget(world, c, rival);
+      flyAt(world, c, [x, AVENUE.y + 4, jet.pos[2] + 60], { low: true, speed: far > 190 ? 150 : 116 });
+      shootAt(world, c, rival);
+      c.fire = c.fire && (world.time + 1.5) % 2.4 < 0.45;
+      return undefined;
+    }
+    holdTarget(world, c, rival);
+    return hunt(world, c, rival);
   },
   hunter(world, c) {
     const prey = nearest(world, (e) => e.lockable);
@@ -170,6 +205,14 @@ const plans = {
   },
 };
 
+/** Break off for the rooftop when hurt, nearly dry, or out of darts against something darts are for. */
+function needsTheRooftop(world) {
+  const { condition, loadout, mission } = world;
+  if (world.missionWon || world.mustLand) return false;
+  const unarmed = loadout.dart === 0 && loadout.cannon < 15 && !world.missiles.some((m) => m.friendly);
+  return condition.hull < 42 || isBingo(condition, world.jet) || unarmed || (mission.id === 'tollkeeper' && loadout.dart === 0 && world.missiles.every((m) => !m.friendly));
+}
+
 /**
  * One step of flying. `mood` is 'win' (fly the mission, then land), or a way to lose that a player
  * could also choose: 'burner' holds the afterburner until the tanks are dry, 'hard' slams the landing,
@@ -178,10 +221,17 @@ const plans = {
 export function demoPilot(world, mood = 'win') {
   const c = { ...IDLE_CONTROLS };
   const jet = world.jet;
-  if (world.phase !== 'flying') return c;
+  if (world.phase !== 'flying') {
+    Object.assign(world, { goingHome: false, goAround: false, approachSide: null });
+    return c;
+  }
+  world.goingHome = world.goingHome || needsTheRooftop(world);
   if (mood === 'burner') return flyDry(world, c);
   if (mood === 'reckless') return flyReckless(world, c);
-  if (world.mustLand || world.missionWon || mood === 'hard') flyApproach(world, c, mood === 'hard');
+  const homeward = world.mustLand || world.missionWon || world.goingHome || mood === 'hard';
+  // Never turn for home between two walls: run the street out first.
+  if (homeward && inTheAvenue(jet) && world.mission.id === 'duel') flyAt(world, c, [AVENUE.x, 190, jet.pos[2] + 220], { low: true, speed: 130 });
+  else if (homeward) flyApproach(world, c, mood === 'hard');
   else (plans[world.mission.id] ?? plans.hunter)(world, c);
   const chased = incoming(world)[0];
   if (chased && distance(chased.pos, jet.pos) < 230 && world.time - (world.lastFlare ?? -9) > 1.5) {
@@ -192,9 +242,11 @@ export function demoPilot(world, mood = 'win') {
   return c;
 }
 
-/** On a hot approach, spend a dart on whoever is already in front. */
+/** On a hot approach, spend a dart on whoever is already in front, but keep the last one for Shrike. */
 function fightOnTheWayIn(world, c) {
-  const { lock, loadout } = world;
+  const { lock, loadout, rival } = world;
+  if (rival?.hp > 0) holdTarget(world, c, rival);
+  if (lock.target !== rival && loadout.dart <= 2) return;
   if (lock.target && lock.share >= 0.9 && loadout.dart > 0 && world.time - (world.lastDart ?? -9) > 2.5) {
     c.dart = true;
     world.lastDart = world.time;

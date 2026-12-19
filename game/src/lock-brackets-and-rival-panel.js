@@ -1,6 +1,6 @@
 // Everything on the glass that is pinned to the world or to a decision: pitch ladder, lock ring and
 // brackets, the runway and ring markers, what the next trigger pull would do, the radio, the rival.
-import { add, along, clamp, distance, dot, normalize, sub } from './vector-math.js';
+import { add, along, clamp, cross, distance, dot, normalize, sub } from './vector-math.js';
 import { STRIP } from './city-of-port-vesper.js';
 import { approachAdvice } from './landings-and-crashes-that-read.js';
 import { previewDecision } from './fuel-and-damage-decisions.js';
@@ -9,6 +9,7 @@ import { shrikeIntent } from './shrike-the-rival-ace.js';
 import { approachRings, coverNow, timeLeft, wantsToLand } from './one-sortie-from-launch-to-verdict.js';
 import { CAST, drawPortrait } from './crew-portraits-in-ink.js';
 import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
+import { createLabelDesk } from './labels-that-keep-clear.js';
 
 /** World point to glass: null when it is behind the lens. */
 export function project(viewProj, p, w) {
@@ -65,6 +66,7 @@ function drawLadder(g, viewProj, w, jet) {
     g.stroke();
   }
   const side = [-flat[2], 0, flat[0]];
+  const numbers = [];
   for (const deg of [-20, -10, 0, 10, 20]) {
     const a = (deg * Math.PI) / 180;
     const middle = add(jet.pos, [flat[0] * Math.cos(a) * 900, Math.sin(a) * 900, flat[2] * Math.cos(a) * 900]);
@@ -72,7 +74,7 @@ function drawLadder(g, viewProj, w, jet) {
     for (const s of [-1, 1]) {
       const p = project(viewProj, along(middle, side, s * wide), w);
       const q = project(viewProj, along(middle, side, s * (wide + (deg === 0 ? 130 : 60))), w);
-      if (!p || !q || p.y < 190 || p.y > 560) continue;
+      if (!p || !q || p.y < 190 || p.y > 420) continue;
       g.globalAlpha = 0.55;
       g.strokeStyle = LIT.teal;
       g.lineWidth = 2.5;
@@ -80,9 +82,19 @@ function drawLadder(g, viewProj, w, jet) {
       g.moveTo(p.x, p.y);
       g.lineTo(q.x, q.y);
       g.stroke();
-      if (deg !== 0 && s > 0) inkText(g, String(deg), q.x + 6, q.y + 6, 18, LIT.teal, 'left', TYPE.head, 3);
+      if (deg !== 0 && s > 0) numbers.push([String(deg), q]);
       g.globalAlpha = 1;
     }
+  }
+  return numbers;
+}
+
+/** The ladder's numbers matter least of all the words on the glass, so they go last. */
+function numberLadder(g, desk, numbers) {
+  for (const [text, at] of numbers) {
+    const line = [[text, 18, LIT.teal]];
+    const spot = desk.place(g, line, [{ x: at.x + 6, y: at.y, align: 'left' }]);
+    if (spot) desk.write(g, line, spot);
   }
 }
 
@@ -104,12 +116,15 @@ function bracket(g, x, y, r, colour, wide = 3) {
 const distanceText = (metres) => (metres >= 1000 ? `${(metres / 1000).toFixed(1)} KM` : `${Math.round(metres / 10) * 10} M`);
 
 /** The lock ring: an open circle that closes round the target as the lock builds. */
-function drawTargets(g, viewProj, w, world) {
+function drawTargets(g, viewProj, w, world, desk) {
   const { jet, lock } = world;
   for (const e of world.enemies) {
     if (!e.lockable || e === lock.target) continue;
     const p = project(viewProj, e.pos, w);
-    if (p && p.far < 2200 && p.x > 0 && p.x < w && p.y > 60 && p.y < 620) bracket(g, p.x, p.y, clamp(5200 / p.far, 9, 30), e.tagOnly ? LIT.teal : LIT.orange, 2);
+    if (!p || p.far > 2200 || p.x < 0 || p.x > w || p.y < 60 || p.y > 620) continue;
+    const small = clamp(5200 / p.far, 9, 30);
+    bracket(g, p.x, p.y, small, e.tagOnly ? LIT.teal : LIT.orange, 2);
+    desk.blockRound(p.x, p.y, small + 4);
   }
   const t = lock.target;
   if (!t) return;
@@ -139,11 +154,15 @@ function drawTargets(g, viewProj, w, world) {
       g.stroke();
     }
   }
-  // The name sits beside the ring, on the side with more room, so it never covers what it names.
-  const left = p.x > w * 0.62;
-  const x = p.x + (left ? -1 : 1) * (r * 1.9 + 16);
-  inkText(g, t.name, x, p.y - 2, 26, colour, left ? 'right' : 'left');
-  inkText(g, distanceText(distance(t.pos, jet.pos)), x, p.y + 25, 23, LIT.cream, left ? 'right' : 'left');
+  // The target's name matters most, so it asks first: beside its ring, else above or below.
+  const out = r * 1.9 + 14;
+  desk.blockRound(p.x, p.y, r * 1.9 + 6);
+  const lines = [[t.name, 28, colour], [distanceText(distance(t.pos, jet.pos)), 25, LIT.cream]];
+  const spot = desk.place(g, lines, [
+    { x: p.x + out, y: p.y, align: 'left' }, { x: p.x - out, y: p.y, align: 'right' }, { x: p.x + out, y: p.y + 50, align: 'left' }, { x: p.x - out, y: p.y + 50, align: 'right' },
+    { x: p.x, y: p.y + out + 30, align: 'center' }, { x: p.x, y: p.y - out - 30, align: 'center' },
+  ]);
+  if (spot) desk.write(g, lines, spot);
   return undefined;
 }
 
@@ -171,11 +190,18 @@ function drawEdgeArrow(g, w, jet, pos, colour) {
   g.restore();
 }
 
-function pin(g, p, text, colour, lift = 46) {
-  inkText(g, text, p.x, p.y - lift - 8, 25, colour, 'center');
+/** A label on a leader from the rim of what it names; it gives way to the target's own name. */
+function pin(g, desk, p, text, colour, rim = 10) {
+  const lines = [[text, 28, colour]];
+  const spots = [];
+  for (const out of [34, 90, 160]) for (const [sx, sy] of [[-1, -0.7], [1, -0.7], [-1, 0.5], [1, 0.5]]) spots.push({ x: p.x + sx * (rim + out), y: p.y + sy * (rim * 0.7 + out * 0.7), align: sx < 0 ? 'right' : 'left', sx, sy, to: p });
+  const spot = desk.place(g, lines, spots);
+  if (!spot) return;
+  desk.write(g, lines, spot);
+  const long = Math.hypot(spot.sx, spot.sy);
   g.beginPath();
-  g.moveTo(p.x, p.y - lift);
-  g.lineTo(p.x, p.y - 8);
+  g.moveTo(spot.x + (spot.sx < 0 ? 4 : -4), spot.y);
+  g.lineTo(p.x + (spot.sx / long) * rim, p.y + (spot.sy / long) * rim);
   g.strokeStyle = INK;
   g.lineWidth = 6;
   g.stroke();
@@ -185,12 +211,12 @@ function pin(g, p, text, colour, lift = 46) {
 }
 
 /** Where the mission wants you next: a ring, a ward, the strip. */
-function drawMarkers(g, viewProj, w, world) {
+function drawMarkers(g, viewProj, w, world, desk) {
   const jet = world.jet;
   if (wantsToLand(world)) {
     const strip = [STRIP.x, STRIP.y + 4, STRIP.z];
     const p = project(viewProj, strip, w);
-    if (p && p.x > 60 && p.x < w - 60 && p.y > 60 && p.y < 640) pin(g, p, `A RUNWAY AHEAD  ${distanceText(distance(strip, jet.pos))}`, LIT.green, clamp(30000 / p.far, 26, 90));
+    if (p && p.x > 60 && p.x < w - 60 && p.y > 60 && p.y < 640) pin(g, desk, p, `A RUNWAY AHEAD  ${distanceText(distance(strip, jet.pos))}`, LIT.green, clamp(26000 / p.far, 14, 80));
     else if (world.phase === 'flying') drawEdgeArrow(g, w, jet, strip, LIT.green);
     return;
   }
@@ -200,7 +226,26 @@ function drawMarkers(g, viewProj, w, world) {
   if (!p || p.x < 40 || p.x > w - 40 || p.y < 60 || p.y > 640) return void drawEdgeArrow(g, w, jet, goal, LIT.teal);
   const ring = world.rings.some((r) => r.pos === goal);
   const ward = world.wards.find((x) => x.pos === goal);
-  if (ring || ward) pin(g, p, `${ring ? 'TARGET RING' : ward.name}  ${distanceText(distance(goal, jet.pos))}`, LIT.teal, clamp(34000 / p.far, 30, 110));
+  if (ring || ward) pin(g, desk, p, `${ring ? 'TARGET RING' : ward.name}  ${distanceText(distance(goal, jet.pos))}`, LIT.teal, clamp(((ring ? 35 : 14) * 700) / p.far, 12, 190));
+}
+
+/** Everything on the glass that labels must stay off: panels, the jet itself, the hub of the next ring. */
+function reserveTheGlass(desk, viewProj, w, world, top, radioLine) {
+  desk.block(0, 0, w, top - 8);
+  desk.block(w / 2 - 178, top - 4, 356, 82);
+  if (radioLine) desk.block(10, top - 4, 388, 124);
+  if (world.rival?.hp > 0) desk.block(w - 396, top - 4, 396, 146);
+  desk.block(0, top + 124, 326, 96);
+  desk.block(w - 210, 476, 210, 130);
+  desk.block(0, 624, w, 176);
+  const { jet } = world;
+  const right = normalize(cross(jet.fwd, jet.up));
+  const seen = [[9, 0, -5], [-9, 0, -5], [3.4, 5, -9], [-3.4, 5, -9], [0, 1, 11], [5.7, 0, -10], [-5.7, 0, -10]]
+    .map(([r, u, f]) => project(viewProj, along(along(along(jet.pos, right, r), jet.up, u), jet.fwd, f), w)).filter(Boolean);
+  if (!seen.length) return;
+  const [x0, x1] = [Math.min(...seen.map((p) => p.x)), Math.max(...seen.map((p) => p.x))];
+  const [y0, y1] = [Math.min(...seen.map((p) => p.y)), Math.max(...seen.map((p) => p.y))];
+  desk.block(x0 - 12, y0 - 10, x1 - x0 + 24, y1 - y0 + 24);
 }
 
 function drawWardBars(g, viewProj, w, world) {
@@ -238,17 +283,16 @@ function drawPreview(g, w, world) {
   });
 }
 
-function drawAmmo(g, w, world) {
+/** Rounds left, with the key that spends them; a demo flies itself, so it shows no keys. */
+function drawAmmo(g, w, world, keys) {
+  const edge = keys ? w - 122 : w - 72;
   const l = world.loadout;
   const rows = [['DARTS', l.dart, LIT.orange, 'SPACE'], ['CANNON', l.cannon, LIT.amber, 'CLICK'], ['NETS', l.net, LIT.teal, 'E'], ['FLARES', l.flare, LIT.cream, 'F']];
   rows.forEach(([name, n, colour, key], i) => {
     const y = 506 + i * 30;
-    inkText(g, name, w - 122, y, 21, n ? LIT.cream : '#8a8fa0', 'right');
-    inkText(g, String(n), w - 112, y, 27, n ? colour : LIT.red);
-    g.font = `800 12px ${TYPE.body}`;
-    g.fillStyle = 'rgba(255,241,207,0.6)';
-    g.textAlign = 'right';
-    g.fillText(key, w - 12, y - 1);
+    inkText(g, name, edge, y, 22, n ? LIT.cream : '#8a8fa0', 'right');
+    inkText(g, String(n), edge + 10, y, 28, n ? colour : LIT.red);
+    if (keys) inkText(g, key, w - 12, y, 18, LIT.cream, 'right');
   });
 }
 
@@ -277,17 +321,23 @@ function drawRival(g, w, rival, time, y) {
   g.fillStyle = CAST.shrike.colour;
   g.fillRect(x + 103, y + 17, 170 * clamp(rival.hp / rival.maxHp, 0, 1), 9);
   wrapText(g, shrikeIntent(rival), 268, 22, TYPE.head).slice(0, 2).forEach((t, i) => inkText(g, t, x + 14, y + 57 + i * 24, 22, '#ffd9e0'));
-  rival.moves.slice(0, 2).forEach((m, i) => inkText(g, `${Math.floor(m.at)}s  ${m.text}`, x + 14, y + 106 + i * 20, 15, '#c79aa8', 'left', TYPE.body, 3));
+  rival.moves.slice(0, 2).forEach((m, i) => inkText(g, `${Math.floor(m.at)}s  ${m.text}`, x + 14, y + 106 + i * 21, 18, '#e0aebb', 'left', TYPE.head, 3));
 }
 
-function drawWarnings(g, w, world, time) {
+function drawWarnings(g, w, world, time, desk, top) {
   const threat = incoming(world)[0];
   const flash = Math.floor(time * 7) % 2 === 0;
+  const notice = world.notice && world.time - world.notice.at < 2.2 ? world.notice : null;
+  let line = null;
   if (threat) {
-    inkText(g, `MISSILE ${distanceText(distance(threat.pos, world.jet.pos))}: FLARES F`, w / 2, 560, 32, flash ? LIT.red : LIT.cream, 'center');
+    line = [`MISSILE ${distanceText(distance(threat.pos, world.jet.pos))}: FLARES F, OR A TOWER`, 34, flash ? LIT.red : LIT.cream];
     drawEdgeArrow(g, w, world.jet, threat.pos, flash ? LIT.red : LIT.cream);
-  } else if (world.jet.stalled && flash) inkText(g, 'STALL: THROTTLE UP', w / 2, 560, 34, LIT.red, 'center');
-  else if (coverNow(world)) inkText(g, 'IN COVER', 22, 590, 20, LIT.teal);
+  } else if (notice) line = [notice.text, notice.strong ? 42 : 32, LIT.teal];
+  else if (world.jet.stalled && flash) line = ['STALL: THROTTLE UP', 36, LIT.red];
+  else if (coverNow(world)) inkText(g, 'IN COVER', 22, 580, 22, LIT.teal);
+  if (!line) return;
+  const spot = desk.place(g, [line], [104, 140, 176, 212, 248, 284].map((y) => ({ x: w / 2, y: top + y, align: 'center' })));
+  if (spot) desk.write(g, [line], spot);
 }
 
 /** The goal and its clock, down the left under the radio. */
@@ -296,7 +346,10 @@ function drawObjective(g, world, y) {
   const text = won ? 'OBJECTIVE DONE: LAND FOR THE BONUS' : world.mission.objective(world);
   const left = Math.ceil(timeLeft(world));
   inkText(g, won ? 'GOAL MET' : `GOAL  ${left}s`, 18, y, 24, won ? LIT.green : left < 30 ? LIT.red : LIT.amber);
-  wrapText(g, text, 300, 26, TYPE.head).forEach((t, i) => inkText(g, t, 18, y + 30 + i * 29, 26, won ? LIT.green : '#ffffff'));
+  // The goal on one line, how it stands on the next.
+  const [goal, ...state] = text.split(', ');
+  const lines = [...wrapText(g, goal, 310, 27, TYPE.head).map((t) => [t, 27, won ? LIT.green : '#ffffff']), ...state.map((t) => [t, 23, LIT.cream])];
+  lines.forEach(([t, size, colour], i) => inkText(g, t, 18, y + 30 + i * 29, size, colour));
 }
 
 /** The demo sortie's banner: the game's twist and its totals, over the live replay. */
@@ -335,18 +388,22 @@ export function drawTotals(g, mid, y, wanted, totals) {
 export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, demo }) {
   const top = demo ? 104 : 10;
   if (world.phase === 'flying') {
-    drawLadder(g, viewProj, w, world.jet);
+    const desk = createLabelDesk(w);
+    reserveTheGlass(desk, viewProj, w, world, top, radioLine);
+    const numbers = drawLadder(g, viewProj, w, world.jet);
     drawWardBars(g, viewProj, w, world);
-    drawMarkers(g, viewProj, w, world);
-    drawTargets(g, viewProj, w, world);
-    drawWarnings(g, w, world, time);
+    // In order of what matters: the target, what is about to kill you, then where to go.
+    drawTargets(g, viewProj, w, world, desk);
+    drawWarnings(g, w, world, time, desk, top);
+    drawMarkers(g, viewProj, w, world, desk);
+    numberLadder(g, desk, numbers);
   }
   if (world.phase !== 'crashing' && world.phase !== 'over') {
     instruments.draw(g, w, world);
     instruments.drawHeading(g, w / 2, top, world.jet);
     drawObjective(g, world, top + 152);
     drawPreview(g, w, world);
-    drawAmmo(g, w, world);
+    drawAmmo(g, w, world, !demo);
   }
   if (world.phase === 'deck') {
     inkText(g, world.landing?.grade ?? '', w / 2, 300, 64, LIT.green, 'center');

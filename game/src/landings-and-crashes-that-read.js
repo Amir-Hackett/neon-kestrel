@@ -111,6 +111,8 @@ export function describeCrash(body, box, surface = '') {
 /** The one line that says what cost the sortie. */
 export function whatCostIt(body, condition, contactReason) {
   if (condition.fuelOut) {
+    const offEnd = Math.abs(body.pos[0] - STRIP.x) - STRIP.halfLength;
+    if (offEnd < 30 && Math.abs(body.pos[2] - STRIP.z) < 45) return "OUT OF FUEL: FELL ON THE ROOFTOP'S VERY EDGE";
     const n = blocksFromRooftop(body.pos);
     return `OUT OF FUEL ${n} ${n === 1 ? 'BLOCK' : 'BLOCKS'} FROM THE ROOFTOP`;
   }
