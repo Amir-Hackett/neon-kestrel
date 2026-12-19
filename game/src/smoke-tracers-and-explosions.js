@@ -327,6 +327,22 @@ export function createEffects() {
     }
   }
 
+  /**
+   * The jet's last seconds as a line through the air, over the finished crash: pale while it could still
+   * have been saved, red once it could not. It keeps its width on the glass however far off it is.
+   */
+  function drawLastFlight(out, view, crash) {
+    const { path, escape } = crash;
+    for (let i = 0; i + 1 < path.length; i += 1) {
+      const [a, b] = [path[i], path[i + 1]];
+      const far = distance(a, view.pos);
+      if (far < 12) continue;
+      const wide = far * 0.0052;
+      const late = !escape || i >= escape.moment;
+      streak(out, view, a, b, wide, distance(b, view.pos) * 0.0052, late ? [1, 0.16, 0.2] : [0.5, 1, 0.95], Math.min(1, (i + 1) / 12), KIND.ribbon);
+    }
+  }
+
   /** What a crash leaves on the city: the hole in a tower, or the black furrow down a street. */
   function drawScars(out, wreck) {
     if (wreck.hole) {
@@ -382,6 +398,7 @@ export function createEffects() {
       billboard(bright ? glow : smoke, view, b.pos, size, colour, near * b.alpha * Math.min(1, (b.life / b.full) * (b.kind === KIND.flame ? 5 : 2.2)), b.kind);
     }
     if (world.wreck) drawScars(smoke, world.wreck);
+    if (world.phase === 'over' && world.crash) drawLastFlight(smoke, view, world.crash);
     lightPirates(glow, world, view, time);
     for (const s of world.shots) {
       const tail = along(s.pos, normalize(s.velocity), s.friendly ? -17 : -13);

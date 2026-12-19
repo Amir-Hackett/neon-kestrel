@@ -1,6 +1,6 @@
 // The chase camera. It trails the jet's path, not its wingtips: it leans only part of the way into a
 // bank, looks into the turn, backs off with speed, slides forward off walls, and never spins in a roll.
-import { add, along, blend, clamp, cross, dot, ease, mix, normalize, scale, smooth, sub } from './vector-math.js';
+import { add, along, blend, clamp, cross, distance, dot, ease, mix, normalize, scale, smooth, sub } from './vector-math.js';
 import { firstBlock, solidAt, STRIP } from './city-of-port-vesper.js';
 import { sinceImpact } from './crashes-that-break-the-jet-apart.js';
 import { FLIGHT, rightOf } from './throttle-and-turn-discipline.js';
@@ -112,23 +112,20 @@ export function createChaseCamera() {
     return chase(world.jet, dt, shake);
   }
 
-  /**
-   * Behind the results sheet: the jet parked on the lit strip, or the wreck burning, set right of
-   * centre where the sheet leaves room.
-   */
+  /** Behind the results sheet: the wreck and the line that led to it, or the jet parked on the lit strip. */
   function results(world, time) {
-    const wreck = world.crash?.pos;
-    const spot = wreck ?? world.jet.pos;
-    // The wreck is seen from its open side, chosen once; then the view only sways.
-    const wall = world.wreck?.wall;
-    const first = wall ? Math.atan2(wall[2], wall[0]) : 0.9;
-    if (wreck) ending ??= [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1].map((d) => first + d).find((a) => seatAt(spot, a - 0.15, 38, 13).clear && seatAt(spot, a + 0.15, 38, 13).clear) ?? first;
-    const a = (wreck ? ending : 2.5) + Math.sin(time * 0.16) * 0.14;
-    const reach = wreck ? 38 : 35;
-    const lens = overRoofs(add(spot, [Math.cos(a) * reach, wreck ? 13 : 11, Math.sin(a) * reach]));
+    if (world.crash) {
+      const body = add(world.crash.pos, [0, 2.5, 0]);
+      // Chosen once, by what it can see; chosen again only if the wreck slides out of sight.
+      if (!ending || !inSight(ending.lens(0), body) || distance(ending.body, body) > 5) ending = bestSeatFor(body, world.crash);
+      return viewFrom(ending.lens(Math.sin(time * 0.16) * SWAY), body, ending.at);
+    }
+    const spot = world.jet.pos;
+    const a = 2.5 + Math.sin(time * 0.16) * 0.14;
+    const lens = overRoofs(add(spot, [Math.cos(a) * 35, 11, Math.sin(a) * 35]));
     const to = normalize(sub(spot, lens));
     const side = normalize(cross(to, [0, 1, 0]));
-    const look = normalize(add(add(to, scale(side, -0.34)), [0, wreck ? -0.02 : 0.13, 0]));
+    const look = normalize(add(add(to, scale(side, -0.34)), [0, 0.13, 0]));
     return { pos: lens, fwd: look, up: cross(normalize(cross(look, [0, 1, 0])), look), fov: 0.92 };
   }
 
@@ -140,6 +137,74 @@ export function createChaseCamera() {
     swing = 1;
   }
   return { follow, results, reset };
+}
+
+// ---- finding the wreck ----
+
+const SWAY = 0.05;
+const ENDING_FOV = 1.12;
+/** The part of a 1280 x 800 glass that the sheet of a lost sortie leaves open. */
+const OPEN_GLASS = { x0: 510, x1: 1230, y0: 215, y1: 580 };
+
+/** An unbroken line between two places, checked every two metres: no corner of a building slips through. */
+function inSight(a, b) {
+  const steps = Math.ceil(distance(a, b) / 2);
+  for (let i = 0; i < steps; i += 1) {
+    const p = blend(a, b, i / steps);
+    if (p[1] < 0.5 || solidAt(p, 0.4)) return false;
+  }
+  return true;
+}
+
+/** A level view from a lens that puts a place at a given spot of the glass. */
+function viewFrom(lens, place, [x, y]) {
+  const to = normalize(sub(place, lens));
+  const open = Math.tan(ENDING_FOV / 2);
+  const yaw = Math.atan2(to[0], -to[2]) - Math.atan(((x - 640) / 400) * open);
+  const pitch = Math.asin(clamp(to[1], -1, 1)) - Math.atan(((400 - y) / 400) * open);
+  const look = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+  return { pos: lens, fwd: look, up: cross(normalize(cross(look, [0, 1, 0])), look), fov: ENDING_FOV };
+}
+
+function onOpenGlass(view, p) {
+  const to = sub(p, view.pos);
+  const deep = dot(to, view.fwd);
+  if (deep < 4) return false;
+  const k = 400 / Math.tan(view.fov / 2) / deep;
+  const x = 640 + dot(to, normalize(cross(view.fwd, view.up))) * k;
+  const y = 400 - dot(to, view.up) * k;
+  return x > OPEN_GLASS.x0 && x < OPEN_GLASS.x1 && y > OPEN_GLASS.y0 && y < OPEN_GLASS.y1;
+}
+
+/**
+ * Try seats all round a wreck and keep the best: it must see the body, then it should see the mark where
+ * the jet could still have been saved, then as much of the last flight as it can, from low and near.
+ */
+function bestSeatFor(body, crash) {
+  const line = (crash.path ?? []).slice(-34).filter((_, i) => i % 3 === 0);
+  const mark = crash.escape?.pos;
+  let best = null;
+  for (const high of [8, 14, 24, 40, 64, 100]) {
+    for (const reach of [34, 28, 46, 60, 18, 12]) {
+      for (let k = 0; k < 28; k += 1) {
+        const lens = (sway) => add(body, [Math.cos(k * 0.2244 + sway) * reach, high, Math.sin(k * 0.2244 + sway) * reach]);
+        if (solidAt(lens(0), 4) || !inSight(lens(0), body)) continue;
+        if (![-SWAY, SWAY].every((s) => !solidAt(lens(s), 2.5) && inSight(lens(s), body))) continue;
+        for (const at of [[860, 470], [980, 470], [700, 470], [860, 420]]) {
+          const view = viewFrom(lens(0), body, at);
+          const shows = (p) => onOpenGlass(view, p) && inSight(view.pos, p);
+          const marked = mark && shows(mark);
+          // Seen from the side, the line says more than seen end on.
+          const aslant = marked ? Math.min(0.5, Math.abs(dot(normalize(sub(mark, view.pos)), cross(view.fwd, view.up)) - dot(normalize(sub(body, view.pos)), cross(view.fwd, view.up)))) * 8 : 0;
+          const score = (marked ? 12 : 0) + aslant + line.filter(shows).length * 0.5 - high * 0.05 - Math.abs(reach - 34) * 0.08;
+          if (!best || score > best.score) best = { score, lens, at, body, marked };
+        }
+      }
+    }
+    if (best && (best.marked || (!mark && best.score > 1.5))) break;
+  }
+  // Wedged where nothing sees it: straight down from over the roofs.
+  return best ?? { lens: () => add(body, [6, 140, 6]), at: [860, 400], body };
 }
 
 /** The map view: the real city seen from high over the harbour, drifting slowly. */

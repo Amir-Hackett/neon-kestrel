@@ -10,6 +10,7 @@ import { ENEMY_TYPES, startCountingPirates, stepPirates } from './pirates-and-th
 import { missionById, skiesOver } from './missions-with-different-goals.js';
 import { createSky, stepSky } from './skies-that-change-the-fight.js';
 import { beginWreck, sinceImpact, stepWreck, wreckIsOver } from './crashes-that-break-the-jet-apart.js';
+import { latestEscape, pathToTheWreck, recordFlight } from './last-seconds-and-what-would-have-saved-them.js';
 
 export const STEP = 1 / 60;
 export const NO_UPGRADES = { tanks: 0, armour: 0, turbines: 0, darts: 0, nets: 0, flares: 0, computer: 0 };
@@ -114,7 +115,7 @@ function finish(world, won) {
 }
 
 /** The end of the jet. `where` is what it met: tower, street, water, roof, pirate, or air when shot down. */
-function crashJet(world, contactReason, where, box = null) {
+function crashJet(world, contactReason, where, box = null, pirate = null) {
   if (world.phase === 'crashing') return;
   const { jet, condition } = world;
   world.phase = 'crashing';
@@ -123,7 +124,10 @@ function crashJet(world, contactReason, where, box = null) {
   world.crash = {
     reason: world.decided, where, cause: condition.fuelOut ? 'fuel' : condition.hull <= 0 ? 'shot' : where,
     pos: [...jet.pos], fwd: [...jet.fwd], speed: jet.speed, stalled: jet.stalled, neededToLevel: world.dive.need,
+    path: pathToTheWreck(world),
   };
+  // Shot down or out of fuel, no turn would have saved it; everything else has a last moment that would.
+  world.crash.escape = ['fuel', 'shot'].includes(world.crash.cause) ? null : latestEscape(world, pirate);
   // Whatever the hull was a moment ago, it is scrap now.
   condition.hull = 0;
   world.emit('crash', { pos: jet.pos, reason: world.decided, cause: world.crash.cause });
@@ -163,7 +167,9 @@ function flyJet(world, dt) {
     jet.gearDown = !jet.gearDown;
     world.emit('gear', { down: jet.gearDown });
   }
-  stepFlight(jet, controls, dt, { handling: handlingLeft(condition), powered: !condition.fuelOut, thrust: 1 + 0.08 * world.upgrades.turbines });
+  const tune = { handling: handlingLeft(condition), powered: !condition.fuelOut, thrust: 1 + 0.08 * world.upgrades.turbines };
+  recordFlight(world, tune);
+  stepFlight(jet, controls, dt, tune);
   const before = condition.fuelOut;
   burnFuel(condition, jet, dt);
   if (condition.fuelOut && !before) world.emit('fuelOut', {});
@@ -190,7 +196,7 @@ function flyJet(world, dt) {
 function checkRamming(world) {
   for (const e of world.enemies) {
     if (e.hp <= 0 || e.type === 'dish' || skinDistance(e, world.jet.pos) > 4) continue;
-    if (e.armoured || e.halfLength) return crashJet(world, `FLEW INTO ${e.name}`, 'pirate');
+    if (e.armoured || e.halfLength) return crashJet(world, `FLEW INTO ${e.name}`, 'pirate', null, e);
     world.hurtJet(38, `RAMMING ${e.name}`, e.pos);
     world.hurtEnemy(e, 200, 'ram', e.pos);
   }
@@ -226,6 +232,10 @@ export const mayLeaveTheWreck = (world) => world.phase === 'crashing' && (sinceI
 function stepCrash(world, dt) {
   world.jet.speed *= 1 - 1.5 * dt;
   stepWreck(world, dt);
+  // A jet shot down draws its spiral, and then its fall, onto the end of its path.
+  const { whole, where, pieces } = world.wreck;
+  const falling = whole ?? (where === 'air' && pieces[0].pos[1] > 2 ? pieces[0] : null);
+  if (falling && world.tick % 6 === 0) world.crash.path.push([...falling.pos]);
   if (wreckIsOver(world) || (world.controls.skip && mayLeaveTheWreck(world))) finish(world, false);
 }
 

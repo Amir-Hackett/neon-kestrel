@@ -193,5 +193,28 @@ export function stepPirates(world, dt) {
   world.enemies = world.enemies.filter((e) => e.hp > 0);
 }
 
+/**
+ * A copy of a pirate that can be flown ahead against a jet that is only imagined: the same mind, but
+ * its guns stay cold and nothing in the real sortie is touched. Null for one whose mind has dice in it.
+ */
+export function imagine(e, world) {
+  if (e.type !== 'glider') return null;
+  const ghost = { ...e, pos: [...e.pos], fwd: [...e.fwd], up: [...e.up] };
+  const dream = { ...world, phase: 'imagined' };
+  if (e.prey) ghost.prey = { ...e.prey, pos: [...e.prey.pos] };
+  return (jet, dt) => {
+    dream.jet = jet;
+    // Minds think sixty times a second, however long a step is imagined.
+    for (let left = Math.round(dt * 60); left > 0; left -= 1) {
+      dream.tick += 1;
+      ghost.age += 1 / 60;
+      // What it hunts flies on too.
+      if (ghost.prey) ghost.prey.pos = along(ghost.prey.pos, ghost.prey.velocity, 1 / 60);
+      minds.glider(ghost, dream, 1 / 60);
+    }
+    return ghost.pos;
+  };
+}
+
 /** Is this pirate pointing at the jet with nothing in between? */
 export const hasShotAt = (e, target, cone) => dot(e.fwd, normalize(sub(target.pos, e.pos))) > cone && canSee(e.pos, target.pos);

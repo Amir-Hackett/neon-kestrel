@@ -128,6 +128,9 @@ export function previewShot(world) {
     return far < WEAPONS.cannon.speed * WEAPONS.cannon.life ? ['DARTS GONE: CANNON REACHES'] : [`CANNON: CLOSE ${Math.round((far - WEAPONS.cannon.speed * WEAPONS.cannon.life) / 10) * 10} M MORE`];
   }
   if (lock.share >= LOCK.beatsFlares) {
+    // Rounds already on their way may finish the job before a dart could arrive.
+    const inTheAir = world.shots.filter((s) => s.friendly && dot(normalize(sub(lock.target.pos, s.pos)), normalize(s.velocity)) > 0.99).length;
+    if (inTheAir && lock.target.hp <= (inTheAir + 3) * WEAPONS.cannon.damage) return ['GUNS HAVE IT: SAVE THE DART'];
     const end = foreseeDart(world);
     if (end === 'HIT') return ['FIRE NOW: HIT'];
     if (end === 'TOWER') return ['FIRE NOW: HITS THE TOWER'];

@@ -1,6 +1,6 @@
 // The screens around the flying: the title over the live city map, mission cards pinned to their
 // districts, the hangar, pause, and the results sheet that says what decided the sortie.
-import { add } from './vector-math.js';
+import { add, clamp } from './vector-math.js';
 import { DISTRICTS, LANDMARKS, STRIP, districtById } from './city-of-port-vesper.js';
 import { MEDAL_COUNT, MISSIONS, SORTIES, medalsEarned, skiesOver, sortieKey } from './missions-with-different-goals.js';
 import { SKIES, medalsUnder, skyCard } from './skies-that-change-the-fight.js';
@@ -295,12 +295,32 @@ function nextTime(world) {
   return `PULL UP SOONER: AT ${kmh} KM/H YOU NEEDED ${need} M TO LEVEL OUT.`;
 }
 
+/** Pinned to the line of the last flight: the moment that would still have saved the jet. */
+function markTheEscape(g, w, escape, viewProj) {
+  const p = escape && project(viewProj, escape.pos, w);
+  if (!p || p.x < 480 || p.x > w - 20 || p.y < 184 || p.y > 600) return;
+  const left = p.x > w - 330;
+  const [x, y] = [p.x + (left ? -44 : 44), clamp(p.y - 22, 222, 520)];
+  g.strokeStyle = INK;
+  for (const [wide, colour] of [[12, INK], [6, LIT.green]]) {
+    g.lineWidth = wide;
+    g.strokeStyle = colour;
+    g.beginPath();
+    g.arc(p.x, p.y, 19, 0, Math.PI * 2);
+    g.moveTo(p.x + (left ? -19 : 19), p.y);
+    g.lineTo(x, y + 4);
+    g.stroke();
+  }
+  const side = left ? 'right' : 'left';
+  inkText(g, escape.words, x + (left ? -6 : 6), y, 42, LIT.green, side);
+  inkText(g, `${escape.seconds.toFixed(1)} S EARLIER`, x + (left ? -6 : 6), y + 36, 32, '#ffffff', side);
+}
+
 function tiles(world, pay) {
   const { outcome, tally, condition } = world;
   const downed = Object.values(tally.kills).reduce((s, n) => s + n, 0);
   const fuel = Math.round(fuelShare(condition) * 100);
   const hull = Math.round(condition.hull);
-  if (!outcome.won) return { big: [['TIME ALOFT', `${Math.round(outcome.seconds)}s`, LIT.cream], ['FUEL LEFT', `${fuel}%`, healthOf(fuel)], ['HULL LEFT', `${hull}%`, healthOf(hull)]], small: [] };
   return {
     big: [['SCORE', outcome.score.toLocaleString('en-US'), LIT.amber], ['LANDING BONUS', `+${outcome.bonus}`, LIT.green], ['FUEL SAVED', `${fuel}%`, healthOf(fuel)], ['HULL LEFT', `${hull}%`, healthOf(hull)]],
     small: [`WON IN ${Math.round(world.wonAt)}s`, `${downed} DOWN`, `${tally.captures} NETTED`, `${Math.round(turnDiscipline(world.jet) * 100)}% TURN DISCIPLINE`, `+${pay} CREDITS`],
@@ -308,7 +328,7 @@ function tiles(world, pay) {
 }
 
 /** The sheet after a sortie. A win leads with the paper; a loss leads with what cost it, and Retry. */
-export function drawResults(g, w, world, ui, pay) {
+export function drawResults(g, w, world, ui, pay, viewProj) {
   const { outcome, mission } = world;
   const won = outcome.won;
   // The scene behind is part of the story, so it is only shaded where words sit on it.
@@ -325,19 +345,22 @@ export function drawResults(g, w, world, ui, pay) {
   const title = won ? 'SORTIE WON' : outcome.crash ? 'KESTREL LOST' : 'SORTIE FAILED';
   inkText(g, title, 30, 92, 74, '#ffffff');
   inkText(g, mission.title, w - 30, 84, 44, LIT.cream, 'right');
-  if (world.sky.id !== 'clear') inkText(g, SKIES[world.sky.id].name, w - 30, 124, 32, SKIES[world.sky.id].colour, 'right');
+  if (world.sky.id !== 'clear') inkText(g, SKIES[world.sky.id].name, w - 30, won ? 124 : 46, won ? 32 : 24, SKIES[world.sky.id].colour, 'right');
+  // A lost sortie has three figures worth keeping, and no tiles: the picture behind has more to say.
+  const left = won ? '' : `${Math.round(outcome.seconds)}s ALOFT, ${Math.round(fuelShare(world.condition) * 100)}% FUEL LEFT`;
+  if (left) inkText(g, left, w - 30, 138, 28, LIT.amber, 'right');
+  const room = w - (left ? 400 : 60);
   g.font = `38px ${TYPE.head}`;
-  inkText(g, outcome.line, 30, 140, Math.min(38, (38 * (w - 60)) / g.measureText(outcome.line).width), won ? '#fff1a8' : '#ffd9d9');
+  inkText(g, outcome.line, 30, 140, Math.min(38, (38 * room) / g.measureText(outcome.line).width), won ? '#fff1a8' : '#ffd9d9');
   const paper = won ? { x: 34, y: 186, w: 500, h: 520 } : { x: 34, y: 196, w: 430, h: 500 };
   drawNewspaper(g, paper.x, paper.y, paper.w, paper.h, world, -0.02);
   const x0 = paper.x + paper.w + 34;
   const wide = w - x0 - 30;
-  const { big, small } = tiles(world, pay);
-  const across = won ? 2 : 3;
-  const tw = (wide - (across - 1) * 14) / across;
-  const th = 118;
-  big.forEach(([label, value, colour], i) => tile(g, x0 + (i % across) * (tw + 14), 180 + Math.floor(i / across) * (th + 12), tw, th, label, value, colour));
   if (won) {
+    const { big, small } = tiles(world, pay);
+    const tw = (wide - 14) / 2;
+    const th = 118;
+    big.forEach(([label, value, colour], i) => tile(g, x0 + (i % 2) * (tw + 14), 180 + Math.floor(i / 2) * (th + 12), tw, th, label, value, colour));
     panel(g, x0, 596, wide, 120, LIT.amber);
     const medals = medalsUnder(mission, world.sky.id);
     medalsEarned(world).forEach((got, i, all) => {
@@ -351,15 +374,16 @@ export function drawResults(g, w, world, ui, pay) {
     button(g, ui, w / 2 - 250, 730, 240, 54, 'ENTER: CITY MAP', 'map', { hot: true });
     button(g, ui, w / 2 + 10, 730, 240, 54, 'R: FLY IT AGAIN', 'retry');
   } else {
-    const facts = whyItWentWrong(world);
+    markTheEscape(g, w, outcome.crash?.escape, viewProj);
+    const facts = whyItWentWrong(world).slice(0, 1);
     const tip = wrapText(g, `NEXT TIME: ${nextTime(world)}`, wide - 30, 25, TYPE.head);
     const high = facts.length * 36 + tip.length * 30 + 22;
-    const y0 = 632 - high;
+    const y0 = 664 - high;
     panel(g, x0, y0, wide, high, LIT.red);
     facts.forEach((t, i) => inkText(g, t, x0 + 16, y0 + 36 + i * 36, 29, '#ffd9d9'));
     tip.forEach((t, i) => inkText(g, t, x0 + 16, y0 + 34 + facts.length * 36 + i * 30, 25, LIT.amber));
-    button(g, ui, x0, 644, wide * 0.64, 84, 'R: RETRY', 'retry', { hot: true, size: 54 });
-    button(g, ui, x0 + wide * 0.64 + 14, 644, wide * 0.36 - 14, 84, 'ENTER: MAP', 'map', { size: 30 });
+    button(g, ui, x0, 676, wide * 0.64, 84, 'R: RETRY', 'retry', { hot: true, size: 54 });
+    button(g, ui, x0 + wide * 0.64 + 14, 676, wide * 0.36 - 14, 84, 'ENTER: MAP', 'map', { size: 30 });
   }
 }
 

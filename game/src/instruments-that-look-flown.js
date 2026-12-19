@@ -329,6 +329,9 @@ export function createInstruments() {
     g.strokeStyle = LIT.teal;
     g.lineWidth = 2;
     g.strokeRect(mid - 170, y, 340, 34);
+    // The number has a plate of its own, so nothing in the sky is ever read through it.
+    g.fillStyle = 'rgba(13,10,22,0.82)';
+    g.fillRect(mid - 108, y + 35, 216, 41);
     const shown = String(Math.round(heading) % 360).padStart(3, '0');
     inkText(g, 'HEADING', mid - 8, y + 68, 22, LIT.cream, 'right');
     inkText(g, `${shown}°`, mid + 4, y + 70, 38, LIT.teal);

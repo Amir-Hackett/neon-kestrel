@@ -232,7 +232,7 @@ function paint() {
   if (game.screen === 'title') drawTitle(g, w, viewProj, book, ui, game.time);
   else if (game.screen === 'map') drawMap(g, w, viewProj, book, ui, game.selected, game.sky);
   else if (game.screen === 'hangar') drawHangar(g, w, book, ui, game.upgrade);
-  else if (game.screen === 'results') drawResults(g, w, game.world, ui, game.pay);
+  else if (game.screen === 'results') drawResults(g, w, game.world, ui, game.pay, viewProj);
   else {
     const demo = game.replay?.demo ? { hook: HOOK, totals: TOTALS } : null;
     drawHud(g, w, game.world, viewProj, { instruments, radioLine: radio.line(), time: game.time, demo });

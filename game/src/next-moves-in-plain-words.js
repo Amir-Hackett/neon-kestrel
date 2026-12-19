@@ -6,6 +6,7 @@ import { stepFlight } from './throttle-and-turn-discipline.js';
 import { handlingLeft, previewDecision } from './fuel-and-damage-decisions.js';
 import { LOCK, flyMissile, incoming, previewShot, velocityOf } from './weapons-cannon-darts-net-flares.js';
 import { towersHide } from './skies-that-change-the-fight.js';
+import { imagine } from './pirates-and-their-minds.js';
 import { approachAdvice } from './landings-and-crashes-that-read.js';
 import { wantsToLand } from './one-sortie-from-launch-to-verdict.js';
 
@@ -13,6 +14,7 @@ const LOOK_AHEAD = 2.6;
 const GUN_REACH = 560;
 
 const STEP = 1 / 30;
+const AROUND = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]];
 const HANDS_OFF = { pitch: 0, bank: 0, roll: 0, yaw: 0, throttle: 0, burner: false, brake: false };
 /** The turn a pilot really flies when told to break: stick over, and a good pull. */
 export const breakControls = (side) => ({ ...HANDS_OFF, bank: side, pitch: 0.75 });
@@ -34,15 +36,19 @@ export function tryBreak(world, hunter, side) {
   const chaser = { ...hunter, pos: [...hunter.pos], fwd: [...hunter.fwd] };
   const drift = velocityOf(hunter) ?? [0, 0, 0];
   const missile = hunter.homing !== undefined;
+  // A glider is flown ahead with its own mind; any other gunner may stay or hold its course.
+  const flown = missile ? null : imagine(hunter, world);
+  const guesses = [[0, 0, 0], drift];
   let hidden = 0;
   for (const [t, ghost] of flyOn(world, breakControls(side), LOOK_AHEAD)) {
     if (missile) flyMissile(chaser, ghost, STEP);
-    else chaser.pos = along(chaser.pos, drift, STEP);
+    const seat = flown?.(ghost, STEP);
     if (solidAt(ghost.pos, 13) || ghost.pos[1] < 16) return null;
     if (missile && distance(chaser.pos, ghost.pos) < 12) return null;
     // A corner that only just hides the jet is no promise: it has to stay hidden for a few steps.
-    // A gunner may stay or drift on, so the tower must do for both.
-    const covered = firstBlock(chaser.pos, ghost.pos)?.box && (missile || firstBlock(hunter.pos, ghost.pos)?.box);
+    // Cover has to be deep: from a little to every side of where the gunner should be, it still hides the jet.
+    const eyes = missile ? [chaser.pos] : seat ? [seat, ...AROUND.map((d) => along(seat, d, 18))] : guesses.map((v) => along(hunter.pos, v, t));
+    const covered = eyes.every((eye) => firstBlock(eye, ghost.pos)?.box);
     hidden = covered ? hidden + 1 : 0;
     if (hidden >= (missile ? 4 : 8)) return t;
   }

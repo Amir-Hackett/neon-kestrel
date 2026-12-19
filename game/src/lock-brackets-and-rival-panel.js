@@ -117,7 +117,19 @@ function bracket(g, x, y, r, colour, wide = 3) {
 const distanceText = (metres) => (metres >= 1000 ? `${(metres / 1000).toFixed(1)} KM` : `${Math.round(metres / 10) * 10} M`);
 
 /** The lock ring: an open circle that closes round the target as the lock builds. */
-function drawTargets(g, viewProj, w, world, desk) {
+/** Draw something only where it does not pass behind the heading's tape and number. */
+function clearOfTheHeading(g, w, top, draw) {
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, w, 800);
+  g.rect(w / 2 - 176, top - 6, 352, 42);
+  g.rect(w / 2 - 114, top + 36, 228, 46);
+  g.clip('evenodd');
+  draw();
+  g.restore();
+}
+
+function drawTargets(g, viewProj, w, world, desk, top) {
   const { jet, lock } = world;
   for (const e of world.enemies) {
     if (!e.lockable || e === lock.target || fogHides(world, e.pos)) continue;
@@ -141,13 +153,15 @@ function drawTargets(g, viewProj, w, world, desk) {
   if (!t.tagOnly) {
     const ring = r * (1.9 - lock.share * 0.55) * (close ? 0.92 : 1);
     g.lineCap = 'butt';
-    for (const [line, ink] of close ? [[8, INK], [4, colour]] : [[10, INK], [6, colour]]) {
-      g.beginPath();
-      g.arc(p.x, p.y, ring, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, lock.share));
-      g.lineWidth = line;
-      g.strokeStyle = ink;
-      g.stroke();
-    }
+    clearOfTheHeading(g, w, top, () => {
+      for (const [line, ink] of close ? [[8, INK], [4, colour]] : [[10, INK], [6, colour]]) {
+        g.beginPath();
+        g.arc(p.x, p.y, ring, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, lock.share));
+        g.lineWidth = line;
+        g.strokeStyle = ink;
+        g.stroke();
+      }
+    });
     const lead = project(viewProj, leadPoint(jet.pos, t, WEAPONS.cannon.speed), w);
     if (lead && distance(t.pos, jet.pos) < 750) {
       g.beginPath();
@@ -420,7 +434,7 @@ export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, d
     drawWardBars(g, viewProj, w, world);
     // In order of what matters: what is about to kill you, the target, then where to go.
     if (world.dive.pullUp) drawWarnings(g, w, world, time, desk, top);
-    drawTargets(g, viewProj, w, world, desk);
+    drawTargets(g, viewProj, w, world, desk, top);
     if (!world.dive.pullUp) drawWarnings(g, w, world, time, desk, top);
     drawMarkers(g, viewProj, w, world, desk);
     numberLadder(g, desk, numbers);
