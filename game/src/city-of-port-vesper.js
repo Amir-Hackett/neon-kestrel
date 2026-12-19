@@ -1,0 +1,292 @@
+// Port Vesper as solid things: districts, towers, canals, docks, rail yards, the Long Span bridge and
+// the rooftop strip. Everything here can be hit, hidden behind or landed on; the meshes are built from
+// the same lists, so what blocks a shot on screen blocks it in the rules.
+import { clamp, createRandom, distance } from './vector-math.js';
+
+export const GROUND = 4;
+
+/** The Kestrel's hidden rooftop strip, flown east to west into the sunset. */
+export const STRIP = { x: 1180, z: -1330, y: 112, halfLength: 185, halfWidth: 27, heading: 270 };
+
+export const DISTRICTS = [
+  { id: 'heights', name: 'HANGAR HEIGHTS', x: 1250, z: -1400, colour: '#ffb347' },
+  { id: 'glass', name: 'THE GLASS MILE', x: -150, z: -450, colour: '#4df3e0' },
+  { id: 'canals', name: 'LANTERN CANALS', x: 1330, z: -340, colour: '#ff5fa2' },
+  { id: 'yards', name: 'SWITCHBACK YARDS', x: -1520, z: -740, colour: '#c9f04d' },
+  { id: 'span', name: 'THE LONG SPAN', x: -95, z: 655, colour: '#ff7a3c' },
+  { id: 'docks', name: 'CUTTER DOCKS', x: -450, z: 1380, colour: '#6fa8ff' },
+  { id: 'mouth', name: 'HARBOUR MOUTH', x: -1900, z: 700, colour: '#b58cff' },
+];
+export const districtById = (id) => DISTRICTS.find((d) => d.id === id);
+export const districtAt = (p) =>
+  DISTRICTS.reduce((best, d) => (Math.hypot(p[0] - d.x, p[2] - d.z) < Math.hypot(p[0] - best.x, p[2] - best.z) ? d : best));
+
+/** Landmarks the missions are written around. */
+export const LANDMARKS = {
+  mast: [-1560, 0, -760],
+  depots: [[-960, GROUND, 1235], [-520, GROUND, 1235], [-80, GROUND, 1235]],
+  hospital: [515, 0, -50],
+  tramPylon: [-95, 58, 655],
+  lighthouse: [-1980, GROUND, 900],
+  cityHall: [-255, 0, -435],
+};
+
+/** Dry land, as flat slabs; everything else is harbour or canal. */
+export const LAND = [];
+/** Streets that carry moving headlights: x0, z0, x1, z1, width. */
+export const ROADS = [];
+/** Every solid block. Boxes keep a kind so the mesh builder can dress them. */
+export const BOXES = [];
+/** Round things drawn as drums: depots, chimneys, the lighthouse. Their collision is a box above. */
+export const DRUMS = [];
+/** Neon signs: position, facing (+-1 along x or z), size and the word they carry. */
+export const SIGNS = [];
+/** Small lights: lanterns, mast lamps, pier lamps. */
+export const LAMPS = [];
+
+const SIGN_WORDS = 16;
+const dice = createRandom(20261219);
+
+function land(x0, z0, x1, z1) {
+  LAND.push({ x0, z0, x1, z1 });
+}
+
+function box(x, z, hx, hz, y0, y1, kind, name = '', tint = 0) {
+  const b = { x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y0, y1, kind, name, tint };
+  BOXES.push(b);
+  return b;
+}
+
+function sign(x, y, z, axis, side, w, h) {
+  SIGNS.push({ x, y, z, axis, side, w, h, word: Math.floor(dice.next() * SIGN_WORDS) });
+}
+
+const TOWER_NAMES = ['THE MERIDIAN', 'HALCYON TOWER', 'THE LOOKING GLASS', 'CORVANE HOUSE', 'THE ASTERIA', 'PIKE & LOOM', 'VESPER TRUST', 'THE TALL SISTER', 'ORRERY PLACE', 'THE CANDLEWICK'];
+
+function buildTower(x, z) {
+  const core = Math.hypot(x + 150, z + 450);
+  const tall = 60 + 265 * Math.exp(-(core * core) / (430 * 430)) * dice.range(0.62, 1.18) + dice.range(0, 34);
+  const hx = dice.range(33, 43);
+  const hz = dice.range(33, 43);
+  const tint = Math.floor(dice.next() * 5);
+  const name = dice.pick(TOWER_NAMES);
+  if (tall > 150) {
+    const step = GROUND + tall * dice.range(0.55, 0.75);
+    box(x, z, hx, hz, GROUND, step, 'tower', name, tint);
+    box(x, z, hx * 0.74, hz * 0.74, step, GROUND + tall, 'tower', name, tint);
+    if (dice.next() < 0.6) {
+      box(x, z, 2, 2, GROUND + tall, GROUND + tall + dice.range(26, 58), 'spire', name);
+      LAMPS.push({ x, y: GROUND + tall + 40, z, colour: 'red' });
+    }
+  } else {
+    box(x, z, hx, hz, GROUND, GROUND + tall, 'tower', name, tint);
+  }
+  const face = dice.next();
+  const signHeight = dice.range(30, 62);
+  const y = GROUND + Math.min(tall * 0.5, 120);
+  if (face < 0.34) sign(x + hx + 1.5, y, z, 'x', 1, 15, signHeight);
+  else if (face < 0.6) sign(x - hx - 1.5, y, z, 'x', -1, 15, signHeight);
+  else if (face < 0.85) sign(x, y, z + hz + 1.5, 'z', 1, 15, signHeight);
+}
+
+/** Downtown: towers in threes, with avenues between them wide enough to fly. */
+function buildGlassMile() {
+  const columns = [-900, -770, -640, -450, -320, -190, 0, 130, 260, 450, 580];
+  const rows = [-1080, -950, -820, -630, -500, -370, -180, -50, 80];
+  for (const x of columns) {
+    for (const z of rows) {
+      if (x === 450 && z === -50) continue;
+      buildTower(x, z);
+    }
+  }
+  box(515, -50, 52, 40, GROUND, 66, 'tower', 'ST BRANNOCK HOSPITAL', 4);
+  for (const x of [-985, -545, -95, 355, 665]) ROADS.push({ x0: x, z0: -1150, x1: x, z1: 170, width: 46 });
+  for (const z of [-1150, -725, -275, 160]) ROADS.push({ x0: -985, z0: z, x1: 665, z1: z, width: 46 });
+  for (const x of [-835, -705, -385, -255, 65, 195, 515]) ROADS.push({ x0: x, z0: -1150, x1: x, z1: 160, width: 18 });
+  for (const z of [-1015, -885, -565, -435, -115, 15]) ROADS.push({ x0: -985, z0: z, x1: 665, z1: z, width: 18 });
+}
+
+/** Low houses on islands, with canals you can fly down between them. */
+function buildLanternCanals() {
+  for (let x = 770; x < 2000; x += 205) {
+    for (let z = -880; z < 100; z += 200) {
+      land(x, z, x + 145, z + 145);
+      for (const [dx, dz] of [[38, 38], [107, 38], [38, 107], [107, 107]]) {
+        const tall = dice.range(16, 52);
+        box(x + dx, z + dz, dice.range(22, 29), dice.range(22, 29), GROUND, GROUND + tall, 'house', 'A CANAL HOUSE', Math.floor(dice.next() * 5));
+        if (dice.next() < 0.3) sign(x + dx, GROUND + tall * 0.6, z + dz + 30.5, 'z', 1, 22, 11);
+      }
+      for (let k = 12; k < 145; k += 24) {
+        LAMPS.push({ x: x + k, y: 9, z: z + 2, colour: 'lantern' }, { x: x + k, y: 9, z: z + 143, colour: 'lantern' });
+      }
+      box(x + 175, z + 72, 32, 4, 13, 16, 'footbridge', 'A CANAL BRIDGE');
+    }
+  }
+}
+
+function buildSwitchbackYards() {
+  for (let row = 0; row < 11; row += 1) {
+    const z = -1300 + row * 104;
+    if (Math.abs(z + 760) < 70) continue;
+    for (let x = -1990; x < -1080; x += 46) {
+      if (dice.next() < 0.5) box(x, z, 20, 4.5, GROUND, GROUND + 9, 'railcar', 'A RAIL CAR', Math.floor(dice.next() * 4));
+    }
+    if (row % 3 === 1) box(dice.range(-1900, -1250), z + 52, 80, 24, GROUND, GROUND + 24, 'shed', 'AN ENGINE SHED', 2);
+  }
+  for (const [x, z] of [[-1180, -260], [-1235, -230], [-1990, -1210]]) {
+    DRUMS.push({ x, z, y0: GROUND, y1: 108, r: 11, r1: 8, kind: 'chimney' });
+    box(x, z, 8, 8, GROUND, 108, 'hidden', 'A CHIMNEY');
+  }
+  const [mx, , mz] = LANDMARKS.mast;
+  box(mx, mz, 26, 26, GROUND, 30, 'shed', 'THE MAST HOUSE', 1);
+  box(mx, mz, 6, 6, 30, 196, 'mast', 'THE PIRATE MAST');
+  LAMPS.push({ x: mx, y: 199, z: mz, colour: 'red' });
+}
+
+function buildCutterDocks() {
+  for (let x = -1260; x < 860; x += 220) {
+    land(x, 960, x + 64, 1130);
+    LAMPS.push({ x: x + 6, y: 11, z: 964, colour: 'white' }, { x: x + 58, y: 11, z: 964, colour: 'white' });
+    if (dice.next() < 0.75) {
+      box(x + 32, 1010, 5, 5, GROUND, 74, 'crane', 'A DOCK CRANE');
+      box(x + 32, 990, 4, 62, 74, 81, 'craneArm', 'A CRANE ARM');
+      LAMPS.push({ x: x + 32, y: 84, z: 930, colour: 'red' });
+    }
+  }
+  for (let x = -1330; x < 830; x += 96) {
+    for (let z = 1330; z < 2050; z += 120) {
+      if (dice.next() < 0.42) {
+        const high = 1 + Math.floor(dice.next() * 4);
+        box(x, z, 26, 13, GROUND, GROUND + high * 9, 'containers', 'A CONTAINER STACK', Math.floor(dice.next() * 5));
+      } else if (dice.next() < 0.5) box(x, z, 38, 30, GROUND, GROUND + dice.range(14, 30), 'shed', 'A WAREHOUSE', 3);
+    }
+  }
+  for (const [x, , z] of LANDMARKS.depots) {
+    DRUMS.push({ x, z, y0: GROUND, y1: 34, r: 30, r1: 30, kind: 'depot' });
+    box(x, z, 24, 24, GROUND, 34, 'hidden', 'A FUEL DEPOT');
+  }
+  for (const [x, z, long] of [[-780, 800, 74], [430, 560, 88], [-1500, 480, 80], [760, 830, 60]]) {
+    box(x, z, long, 13, 0, 15, 'ship', 'A FREIGHTER', 1);
+    box(x + long * 0.6, z, 14, 10, 15, 38, 'shed', 'A FREIGHTER', 0);
+  }
+  ROADS.push({ x0: -1380, z0: 1185, x1: 880, z1: 1185, width: 30 }, { x0: -95, z0: 1130, x1: -95, z1: 2080, width: 30 });
+}
+
+function buildLongSpan() {
+  const x = -95;
+  for (let z = 190; z < 1120; z += 62) box(x, z + 31, 15, 31, 54, 59, 'deck', 'THE LONG SPAN');
+  for (const z of [395, 915]) {
+    box(x - 18, z, 5, 7, 0, 214, 'pylon', 'A BRIDGE TOWER');
+    box(x + 18, z, 5, 7, 0, 214, 'pylon', 'A BRIDGE TOWER');
+    for (const y of [104, 156, 206]) box(x, z, 18, 5, y, y + 9, 'pylon', 'A BRIDGE TOWER');
+    LAMPS.push({ x: x - 18, y: 218, z, colour: 'red' }, { x: x + 18, y: 218, z, colour: 'red' });
+  }
+}
+
+function buildHangarHeights() {
+  for (let x = 720; x < 2000; x += 128) {
+    for (let z = -2180; z < -960; z += 128) {
+      const nearStrip = Math.abs(z - STRIP.z) < 120;
+      if (nearStrip && Math.abs(x - STRIP.x) < STRIP.halfLength + 60) continue;
+      const tall = nearStrip ? dice.range(18, 44) : dice.range(34, 92);
+      const b = box(x, z, dice.range(32, 44), dice.range(32, 44), GROUND, GROUND + tall, 'house', 'A HEIGHTS TENEMENT', Math.floor(dice.next() * 5));
+      if (!nearStrip && dice.next() < 0.5) sign(x, GROUND + tall * 0.6, b.z1 + 1.5, 'z', 1, 40, 16);
+    }
+  }
+  box(STRIP.x, STRIP.z, STRIP.halfLength, STRIP.halfWidth + 5, GROUND, STRIP.y, 'hangar', 'THE ROOFTOP STRIP', 2);
+  box(STRIP.x - 30, STRIP.z - 62, 70, 29, GROUND, STRIP.y + 24, 'hangarDoor', 'THE HANGAR ROOF', 2);
+  for (const x of [655, 2060]) ROADS.push({ x0: x, z0: -2240, x1: x, z1: -940, width: 30 });
+  for (const z of [-2240, -940]) ROADS.push({ x0: 655, z0: z, x1: 2060, z1: z, width: 30 });
+  for (let x = 784; x < 2000; x += 128) ROADS.push({ x0: x, z0: -2240, x1: x, z1: -940, width: 20 });
+  for (let z = -2116; z < -1000; z += 128) if (Math.abs(z - STRIP.z) > 90) ROADS.push({ x0: 655, z0: z, x1: 2060, z1: z, width: 20 });
+}
+
+function buildHarbourMouth() {
+  const [x, , z] = LANDMARKS.lighthouse;
+  land(x - 46, z - 40, x + 46, z + 40);
+  DRUMS.push({ x, z, y0: GROUND, y1: 82, r: 12, r1: 7, kind: 'lighthouse' });
+  box(x, z, 8, 8, GROUND, 88, 'hidden', 'THE LIGHTHOUSE');
+  LAMPS.push({ x, y: 90, z, colour: 'lantern' });
+}
+
+land(-2120, -2320, 745, 190);
+land(745, -2320, 2320, -925);
+land(-1400, 1125, 900, 2120);
+buildGlassMile();
+buildLanternCanals();
+buildSwitchbackYards();
+buildCutterDocks();
+buildLongSpan();
+buildHangarHeights();
+buildHarbourMouth();
+
+// ---- what the rules ask of the city ----
+
+const CELL = 100;
+const cells = new Map();
+const cellKey = (cx, cz) => cx * 4096 + cz;
+for (const b of BOXES) {
+  for (let cx = Math.floor(b.x0 / CELL); cx <= Math.floor(b.x1 / CELL); cx += 1) {
+    for (let cz = Math.floor(b.z0 / CELL); cz <= Math.floor(b.z1 / CELL); cz += 1) {
+      const key = cellKey(cx, cz);
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(b);
+    }
+  }
+}
+const NOTHING = [];
+const boxesAt = (x, z) => cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NOTHING;
+
+export const isLand = (x, z) => LAND.some((l) => x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1);
+export const surfaceAt = (x, z) => (isLand(x, z) ? GROUND : 0);
+
+/** The solid block a point (with some width) is inside, or null. */
+export function solidAt(p, reach = 0) {
+  for (const b of boxesAt(p[0], p[2])) {
+    if (p[0] > b.x0 - reach && p[0] < b.x1 + reach && p[2] > b.z0 - reach && p[2] < b.z1 + reach && p[1] > b.y0 - reach && p[1] < b.y1 + reach) return b;
+  }
+  return null;
+}
+
+/** The outward normal of the block's face nearest to a point, and how deep the point is. */
+export function nearestFace(b, p) {
+  const faces = [
+    [p[0] - b.x0, [-1, 0, 0]], [b.x1 - p[0], [1, 0, 0]],
+    [p[2] - b.z0, [0, 0, -1]], [b.z1 - p[2], [0, 0, 1]],
+    [b.y1 - p[1], [0, 1, 0]],
+  ];
+  faces.sort((a, c) => a[0] - c[0]);
+  return { depth: faces[0][0], normal: faces[0][1] };
+}
+
+/** The first solid thing between two points: towers really are cover. */
+export function firstBlock(a, b) {
+  const far = distance(a, b);
+  const steps = Math.max(1, Math.ceil(far / 14));
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    if (p[1] < 0) return { point: p, box: null };
+    const hit = p[1] < 400 ? solidAt(p) : null;
+    if (hit) return { point: p, box: hit };
+  }
+  return null;
+}
+export const hasCover = (a, b) => firstBlock(a, b) !== null;
+
+/** The highest roof on a straight path ahead, for pilots who would rather go over than through. */
+export function highestRoof(p, dir, reach, width = 18) {
+  let top = surfaceAt(p[0], p[2]);
+  for (let d = 0; d <= reach; d += 24) {
+    const x = p[0] + dir[0] * d;
+    const z = p[2] + dir[2] * d;
+    for (const b of boxesAt(x, z)) {
+      if (x > b.x0 - width && x < b.x1 + width && z > b.z0 - width && z < b.z1 + width) top = Math.max(top, b.y1);
+    }
+  }
+  return top;
+}
+
+/** City blocks between a place and the rooftop, the way the radio counts them. */
+export const blocksFromRooftop = (p) => Math.max(1, Math.round(Math.hypot(p[0] - clamp(p[0], STRIP.x - STRIP.halfLength, STRIP.x + STRIP.halfLength), p[2] - STRIP.z) / 130));
+export const distanceHome = (p) => distance(p, [STRIP.x, STRIP.y, STRIP.z]);

@@ -1,0 +1,364 @@
+// Everything on the glass that is pinned to the world or to a decision: pitch ladder, lock ring and
+// brackets, the runway and ring markers, what the next trigger pull would do, the radio, the rival.
+import { add, along, clamp, distance, dot, normalize, sub } from './vector-math.js';
+import { STRIP } from './city-of-port-vesper.js';
+import { approachAdvice } from './landings-and-crashes-that-read.js';
+import { previewDecision } from './fuel-and-damage-decisions.js';
+import { WEAPONS, incoming, leadPoint, previewShot } from './weapons-cannon-darts-net-flares.js';
+import { shrikeIntent } from './shrike-the-rival-ace.js';
+import { approachRings, coverNow, timeLeft, wantsToLand } from './one-sortie-from-launch-to-verdict.js';
+import { CAST, drawPortrait } from './crew-portraits-in-ink.js';
+import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
+
+/** World point to glass: null when it is behind the lens. */
+export function project(viewProj, p, w) {
+  const m = viewProj;
+  const x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
+  const y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+  const d = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+  if (d < 1) return null;
+  return { x: (x / d * 0.5 + 0.5) * w, y: (0.5 - y / d * 0.5) * 800, far: d };
+}
+
+export function panel(g, x, y, w, h, edge) {
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(x + w - 16, y);
+  g.lineTo(x + w, y + 16);
+  g.lineTo(x + w, y + h);
+  g.lineTo(x + 16, y + h);
+  g.lineTo(x, y + h - 16);
+  g.closePath();
+  g.fillStyle = 'rgba(13,10,22,0.80)';
+  g.fill();
+  g.strokeStyle = edge;
+  g.lineWidth = 3;
+  g.stroke();
+}
+
+/** Break a line of text to fit a width. */
+export function wrapText(g, text, width, size, font = TYPE.body) {
+  g.font = `${font === TYPE.body ? '800 ' : ''}${size}px ${font}`;
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const next = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${word}` : word;
+    if (g.measureText(next).width > width && lines[lines.length - 1]) lines.push(word);
+    else lines[lines.length - 1] = next;
+  }
+  return lines;
+}
+
+function drawLadder(g, viewProj, w, jet) {
+  const flat = normalize([jet.fwd[0], 0, jet.fwd[2]]);
+  const nose = project(viewProj, along(jet.pos, jet.fwd, 900), w);
+  g.strokeStyle = 'rgba(77,243,224,0.85)';
+  g.lineWidth = 2.5;
+  if (nose) {
+    g.beginPath();
+    g.arc(nose.x, nose.y, 9, 0, Math.PI * 2);
+    g.moveTo(nose.x - 30, nose.y);
+    g.lineTo(nose.x - 9, nose.y);
+    g.moveTo(nose.x + 9, nose.y);
+    g.lineTo(nose.x + 30, nose.y);
+    g.moveTo(nose.x, nose.y - 9);
+    g.lineTo(nose.x, nose.y - 20);
+    g.stroke();
+  }
+  const side = [-flat[2], 0, flat[0]];
+  for (const deg of [-20, -10, 0, 10, 20]) {
+    const a = (deg * Math.PI) / 180;
+    const middle = add(jet.pos, [flat[0] * Math.cos(a) * 900, Math.sin(a) * 900, flat[2] * Math.cos(a) * 900]);
+    const wide = deg === 0 ? 215 : 120;
+    for (const s of [-1, 1]) {
+      const p = project(viewProj, along(middle, side, s * wide), w);
+      const q = project(viewProj, along(middle, side, s * (wide + (deg === 0 ? 130 : 60))), w);
+      if (!p || !q || p.y < 190 || p.y > 560) continue;
+      g.globalAlpha = 0.55;
+      g.strokeStyle = LIT.teal;
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(p.x, p.y);
+      g.lineTo(q.x, q.y);
+      g.stroke();
+      if (deg !== 0 && s > 0) inkText(g, String(deg), q.x + 6, q.y + 6, 18, LIT.teal, 'left', TYPE.head, 3);
+      g.globalAlpha = 1;
+    }
+  }
+}
+
+function bracket(g, x, y, r, colour, wide = 3) {
+  g.strokeStyle = INK;
+  for (const [line, ink] of [[wide + 4, INK], [wide, colour]]) {
+    g.lineWidth = line;
+    g.strokeStyle = ink;
+    g.beginPath();
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      g.moveTo(x + sx * r, y + sy * r * 0.45);
+      g.lineTo(x + sx * r, y + sy * r);
+      g.lineTo(x + sx * r * 0.45, y + sy * r);
+    }
+    g.stroke();
+  }
+}
+
+const distanceText = (metres) => (metres >= 1000 ? `${(metres / 1000).toFixed(1)} KM` : `${Math.round(metres / 10) * 10} M`);
+
+/** The lock ring: an open circle that closes round the target as the lock builds. */
+function drawTargets(g, viewProj, w, world) {
+  const { jet, lock } = world;
+  for (const e of world.enemies) {
+    if (!e.lockable || e === lock.target) continue;
+    const p = project(viewProj, e.pos, w);
+    if (p && p.far < 2200 && p.x > 0 && p.x < w && p.y > 60 && p.y < 620) bracket(g, p.x, p.y, clamp(5200 / p.far, 9, 30), e.tagOnly ? LIT.teal : LIT.orange, 2);
+  }
+  const t = lock.target;
+  if (!t) return;
+  const p = project(viewProj, t.pos, w);
+  const inView = p && p.x > 30 && p.x < w - 30 && p.y > 70 && p.y < 640;
+  if (!inView) return drawEdgeArrow(g, w, jet, t.pos, LIT.red);
+  const r = clamp((t.radius * 1100) / p.far, 26, 78);
+  const ready = lock.share >= 0.85;
+  const colour = t.tagOnly ? LIT.teal : ready ? LIT.red : LIT.amber;
+  bracket(g, p.x, p.y, r, colour, 4);
+  if (!t.tagOnly) {
+    const ring = r * (1.9 - lock.share * 0.55);
+    g.lineCap = 'butt';
+    for (const [line, ink] of [[10, INK], [6, colour]]) {
+      g.beginPath();
+      g.arc(p.x, p.y, ring, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, lock.share));
+      g.lineWidth = line;
+      g.strokeStyle = ink;
+      g.stroke();
+    }
+    const lead = project(viewProj, leadPoint(jet.pos, t, WEAPONS.cannon.speed), w);
+    if (lead && distance(t.pos, jet.pos) < 750) {
+      g.beginPath();
+      g.arc(lead.x, lead.y, 7, 0, Math.PI * 2);
+      g.lineWidth = 3;
+      g.strokeStyle = LIT.green;
+      g.stroke();
+    }
+  }
+  // The name sits beside the ring, on the side with more room, so it never covers what it names.
+  const left = p.x > w * 0.62;
+  const x = p.x + (left ? -1 : 1) * (r * 1.9 + 16);
+  inkText(g, t.name, x, p.y - 2, 26, colour, left ? 'right' : 'left');
+  inkText(g, distanceText(distance(t.pos, jet.pos)), x, p.y + 25, 23, LIT.cream, left ? 'right' : 'left');
+  return undefined;
+}
+
+/** A chevron on the rim of the glass toward something out of view. */
+function drawEdgeArrow(g, w, jet, pos, colour) {
+  const to = normalize(sub(pos, jet.pos));
+  const right = normalize([-jet.fwd[2], 0, jet.fwd[0]]);
+  const x = dot(to, right);
+  const y = -dot(to, jet.up) * 0.8;
+  const a = Math.atan2(y, x || 0.001);
+  g.save();
+  g.translate(w / 2 + Math.cos(a) * 300, 360 + Math.sin(a) * 190);
+  g.rotate(a);
+  g.beginPath();
+  g.moveTo(26, 0);
+  g.lineTo(-10, -18);
+  g.lineTo(0, 0);
+  g.lineTo(-10, 18);
+  g.closePath();
+  g.fillStyle = colour;
+  g.strokeStyle = INK;
+  g.lineWidth = 5;
+  g.stroke();
+  g.fill();
+  g.restore();
+}
+
+function pin(g, p, text, colour, lift = 46) {
+  inkText(g, text, p.x, p.y - lift - 8, 25, colour, 'center');
+  g.beginPath();
+  g.moveTo(p.x, p.y - lift);
+  g.lineTo(p.x, p.y - 8);
+  g.strokeStyle = INK;
+  g.lineWidth = 6;
+  g.stroke();
+  g.strokeStyle = colour;
+  g.lineWidth = 3;
+  g.stroke();
+}
+
+/** Where the mission wants you next: a ring, a ward, the strip. */
+function drawMarkers(g, viewProj, w, world) {
+  const jet = world.jet;
+  if (wantsToLand(world)) {
+    const strip = [STRIP.x, STRIP.y + 4, STRIP.z];
+    const p = project(viewProj, strip, w);
+    if (p && p.x > 60 && p.x < w - 60 && p.y > 60 && p.y < 640) pin(g, p, `A RUNWAY AHEAD  ${distanceText(distance(strip, jet.pos))}`, LIT.green, clamp(30000 / p.far, 26, 90));
+    else if (world.phase === 'flying') drawEdgeArrow(g, w, jet, strip, LIT.green);
+    return;
+  }
+  const goal = world.mission.marker?.(world);
+  if (!goal || (world.lock.target && world.lock.target.pos === goal)) return;
+  const p = project(viewProj, goal, w);
+  if (!p || p.x < 40 || p.x > w - 40 || p.y < 60 || p.y > 640) return void drawEdgeArrow(g, w, jet, goal, LIT.teal);
+  const ring = world.rings.some((r) => r.pos === goal);
+  const ward = world.wards.find((x) => x.pos === goal);
+  if (ring || ward) pin(g, p, `${ring ? 'TARGET RING' : ward.name}  ${distanceText(distance(goal, jet.pos))}`, LIT.teal, clamp(34000 / p.far, 30, 110));
+}
+
+function drawWardBars(g, viewProj, w, world) {
+  for (const d of world.wards) {
+    if (d.hp <= 0 || d.hp >= d.maxHp) continue;
+    const p = project(viewProj, add(d.pos, [0, d.radius + 6, 0]), w);
+    if (!p || p.far > 2600) continue;
+    g.fillStyle = INK;
+    g.fillRect(p.x - 38, p.y - 5, 76, 12);
+    g.fillStyle = d.hp < d.maxHp * 0.5 ? LIT.red : LIT.green;
+    g.fillRect(p.x - 35, p.y - 2, 70 * (d.hp / d.maxHp), 6);
+  }
+}
+
+/** What the next action does, in one line, before it is taken. */
+function drawPreview(g, w, world) {
+  const shot = world.phase === 'flying' ? previewShot(world) : '';
+  const decision = previewDecision(world.condition, world.jet, world.missionWon || (world.mustLand && !world.rival));
+  const advice = wantsToLand(world) ? approachAdvice(world.jet) : '';
+  const lines = [];
+  if (shot) lines.push([shot, shot.startsWith('FIRE') || shot.startsWith('NET NOW') ? LIT.red : LIT.amber]);
+  if (advice) lines.push([advice, LIT.green]);
+  if (decision) lines.push([decision, LIT.teal]);
+  if (world.missionWon && world.phase === 'flying') lines.push(['ENTER: BREAK OFF WITHOUT THE LANDING BONUS', LIT.cream]);
+  lines.slice(0, 2).forEach(([text, colour], i) => {
+    g.font = `28px ${TYPE.head}`;
+    const wide = g.measureText(text).width + 40;
+    const y = 694 - (Math.min(lines.length, 2) - 1 - i) * 42;
+    g.fillStyle = 'rgba(13,10,22,0.82)';
+    g.fillRect(w / 2 - wide / 2, y - 31, wide, 38);
+    g.fillStyle = colour;
+    g.fillRect(w / 2 - wide / 2, y - 31, 7, 38);
+    g.fillRect(w / 2 + wide / 2 - 7, y - 31, 7, 38);
+    inkText(g, text, w / 2, y, 28, colour, 'center');
+  });
+}
+
+function drawAmmo(g, w, world) {
+  const l = world.loadout;
+  const rows = [['DARTS', l.dart, LIT.orange, 'SPACE'], ['CANNON', l.cannon, LIT.amber, 'CLICK'], ['NETS', l.net, LIT.teal, 'E'], ['FLARES', l.flare, LIT.cream, 'F']];
+  rows.forEach(([name, n, colour, key], i) => {
+    const y = 506 + i * 30;
+    inkText(g, name, w - 122, y, 21, n ? LIT.cream : '#8a8fa0', 'right');
+    inkText(g, String(n), w - 112, y, 27, n ? colour : LIT.red);
+    g.font = `800 12px ${TYPE.body}`;
+    g.fillStyle = 'rgba(255,241,207,0.6)';
+    g.textAlign = 'right';
+    g.fillText(key, w - 12, y - 1);
+  });
+}
+
+function drawRadio(g, line, time, y) {
+  if (!line) return;
+  const cast = CAST[line.who];
+  const text = line.text.slice(0, Math.ceil(line.age * 52));
+  const lines = wrapText(g, line.text, 250, 19);
+  const shown = wrapText(g, text, 250, 19);
+  const h = Math.max(96, 46 + lines.length * 23);
+  panel(g, 14, y, 378, h, cast.colour);
+  drawPortrait(g, line.who, 20, y + 6, 84, time, text.length < line.text.length);
+  inkText(g, cast.name, 116, y + 27, 21, cast.colour);
+  shown.forEach((t, i) => inkText(g, t, 116, y + 51 + i * 23, 19, LIT.cream, 'left', TYPE.body, 3));
+}
+
+/** The rival: face, hull, what she is about to do, and the last things she did. */
+function drawRival(g, w, rival, time, y) {
+  if (!rival || rival.hp <= 0) return;
+  const x = w - 392;
+  panel(g, x, y, 378, 136, CAST.shrike.colour);
+  drawPortrait(g, 'shrike', x + 288, y + 6, 84, time, rival.moveLeft > 1.5 && rival.moveLeft % 2 > 1);
+  inkText(g, 'SHRIKE', x + 14, y + 30, 27, CAST.shrike.colour);
+  g.fillStyle = INK;
+  g.fillRect(x + 100, y + 14, 176, 15);
+  g.fillStyle = CAST.shrike.colour;
+  g.fillRect(x + 103, y + 17, 170 * clamp(rival.hp / rival.maxHp, 0, 1), 9);
+  wrapText(g, shrikeIntent(rival), 268, 22, TYPE.head).slice(0, 2).forEach((t, i) => inkText(g, t, x + 14, y + 57 + i * 24, 22, '#ffd9e0'));
+  rival.moves.slice(0, 2).forEach((m, i) => inkText(g, `${Math.floor(m.at)}s  ${m.text}`, x + 14, y + 106 + i * 20, 15, '#c79aa8', 'left', TYPE.body, 3));
+}
+
+function drawWarnings(g, w, world, time) {
+  const threat = incoming(world)[0];
+  const flash = Math.floor(time * 7) % 2 === 0;
+  if (threat) {
+    inkText(g, `MISSILE ${distanceText(distance(threat.pos, world.jet.pos))}: FLARES F`, w / 2, 560, 32, flash ? LIT.red : LIT.cream, 'center');
+    drawEdgeArrow(g, w, world.jet, threat.pos, flash ? LIT.red : LIT.cream);
+  } else if (world.jet.stalled && flash) inkText(g, 'STALL: THROTTLE UP', w / 2, 560, 34, LIT.red, 'center');
+  else if (coverNow(world)) inkText(g, 'IN COVER', 22, 590, 20, LIT.teal);
+}
+
+/** The goal and its clock, down the left under the radio. */
+function drawObjective(g, world, y) {
+  const won = world.missionWon && !world.outcome;
+  const text = won ? 'OBJECTIVE DONE: LAND FOR THE BONUS' : world.mission.objective(world);
+  const left = Math.ceil(timeLeft(world));
+  inkText(g, won ? 'GOAL MET' : `GOAL  ${left}s`, 18, y, 24, won ? LIT.green : left < 30 ? LIT.red : LIT.amber);
+  wrapText(g, text, 300, 26, TYPE.head).forEach((t, i) => inkText(g, t, 18, y + 30 + i * 29, 26, won ? LIT.green : '#ffffff'));
+}
+
+/** The demo sortie's banner: the game's twist and its totals, over the live replay. */
+function drawDemoBanner(g, w, hook, totals) {
+  g.fillStyle = 'rgba(13,10,22,0.86)';
+  g.fillRect(0, 0, w, 96);
+  g.fillStyle = LIT.orange;
+  g.fillRect(0, 93, w, 4);
+  g.font = `44px ${TYPE.head}`;
+  const size = Math.min(44, (44 * (w - 40)) / g.measureText(hook).width);
+  inkText(g, hook, w / 2, 46, size, '#ffffff', 'center');
+  drawTotals(g, w / 2, 84, 25, totals);
+}
+
+/** Real totals, each counted from the table that defines it. */
+export function drawTotals(g, mid, y, wanted, totals) {
+  const parts = totals.map(([n, word]) => [String(n), ` ${word}`]);
+  const widthAt = (s) => {
+    g.font = `${s}px ${TYPE.head}`;
+    return parts.reduce((sum, [n, t]) => sum + g.measureText(n + t).width, 0) + s * 0.9 * (parts.length - 1);
+  };
+  const size = Math.min(wanted, (wanted * (mid * 2 - 44)) / widthAt(wanted));
+  const gap = size * 0.9;
+  let x = mid - widthAt(size) / 2;
+  for (const [n, t] of parts) {
+    inkText(g, n, x, y, size, LIT.amber);
+    g.font = `${size}px ${TYPE.head}`;
+    x += g.measureText(n).width;
+    inkText(g, t, x, y, size, LIT.cream);
+    g.font = `${size}px ${TYPE.head}`;
+    x += g.measureText(t).width + gap;
+  }
+}
+
+/** Draw the whole glass over a frame that was just rendered. */
+export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, demo }) {
+  const top = demo ? 104 : 10;
+  if (world.phase === 'flying') {
+    drawLadder(g, viewProj, w, world.jet);
+    drawWardBars(g, viewProj, w, world);
+    drawMarkers(g, viewProj, w, world);
+    drawTargets(g, viewProj, w, world);
+    drawWarnings(g, w, world, time);
+  }
+  if (world.phase !== 'crashing' && world.phase !== 'over') {
+    instruments.draw(g, w, world);
+    instruments.drawHeading(g, w / 2, top, world.jet);
+    drawObjective(g, world, top + 152);
+    drawPreview(g, w, world);
+    drawAmmo(g, w, world);
+  }
+  if (world.phase === 'deck') {
+    inkText(g, world.landing?.grade ?? '', w / 2, 300, 64, LIT.green, 'center');
+    inkText(g, world.missionWon ? world.landing.reason : 'REFUELLING: ENTER TO LAUNCH EARLY', w / 2, 344, 28, LIT.cream, 'center');
+  }
+  if (world.phase === 'crashing') {
+    inkText(g, 'KESTREL DOWN', w / 2, 190, 76, LIT.red, 'center');
+    inkText(g, world.crash.reason, w / 2, 240, 32, LIT.cream, 'center');
+  }
+  drawRadio(g, radioLine, time, top);
+  if (world.phase === 'flying') drawRival(g, w, world.rival, time, top);
+  if (demo) drawDemoBanner(g, w, demo.hook, demo.totals);
+}
+
+export { approachRings };

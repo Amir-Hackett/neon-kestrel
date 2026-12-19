@@ -1,0 +1,104 @@
+// Turns a sortie into things to draw: which models, where, spinning how fast, inked how heavily, and
+// what the sky is doing. The rules never look in here.
+import { add, along, cross, mix, normalize, rotateAbout, scale } from './vector-math.js';
+import { fromLocal } from './vector-math.js';
+import { STRIP } from './city-of-port-vesper.js';
+import { approachRings, wantsToLand } from './one-sortie-from-launch-to-verdict.js';
+import { buildDart, buildFlames, buildKestrel, buildLandingGear, DART_RAILS } from './kestrel-built-from-panels.js';
+import { MODEL_MAKERS } from './pirate-machines-built-from-scrap.js';
+import { buildCityMesh } from './city-mesh-with-lit-windows.js';
+import { place } from './webgl-cel-renderer.js';
+
+/** How far each sortie's evening has gone: 0 is low sun, 1 is full night. */
+const HOUR = { firstlight: 0, docks: 0.3, blimp: 0.85, tram: 0.1, mercy: 0.6, deadair: 0.4, alive: 1, duel: 0, hotroof: 0.06, tollkeeper: 0.35 };
+export const hourOf = (missionId) => HOUR[missionId] ?? 0.2;
+export const sunAt = (night) => normalize([-0.95, mix(0.125, 0.03, night), 0.24]);
+
+const INK_NEAR = 2.6;
+const INK_FAR = 1.8;
+const TEAL = [0.3, 1, 0.9, 1];
+const AMBER = [1, 0.62, 0.2, 1];
+const GREEN = [0.4, 1, 0.55, 1];
+
+export function buildAllModels() {
+  const models = { city: buildCityMesh(), kestrel: buildKestrel(), dart: buildDart(), gear: buildLandingGear(), flames: buildFlames() };
+  for (const [name, make] of Object.entries(MODEL_MAKERS)) models[name] = make();
+  return models;
+}
+
+/** The Kestrel and all that hangs on it. */
+export function placeKestrel(items, jet, { darts = 4, burning = true, time = 0, tint = null, ink = INK_NEAR } = {}) {
+  items.push(place('kestrel', jet.pos, jet.fwd, jet.up, 1, ink, tint));
+  DART_RAILS.slice(0, Math.min(4, darts)).forEach((rail) => items.push(place('dart', fromLocal(jet.pos, jet.fwd, jet.up, rail), jet.fwd, jet.up, 1, 1.6)));
+  if (jet.gear > 0.02) items.push(place('gear', add(jet.pos, scale(jet.up, (1 - jet.gear) * 1.4)), jet.fwd, jet.up, 1, 1.4));
+  if (burning) {
+    const long = (0.6 + jet.throttle * 2.6 + (jet.burner ? 6.5 : 0)) * (0.92 + Math.sin(time * 61) * 0.08);
+    const flame = place('flames', along(jet.pos, jet.fwd, -9.75), jet.fwd, jet.up);
+    for (const k of [8, 9, 10]) flame.matrix[k] *= long;
+    items.push(flame);
+  }
+}
+
+function placePirate(items, e, time) {
+  const tint = e.hitFlash > 0 ? [1, 1, 0.85, e.hitFlash * 0.75] : null;
+  const model = e.mount ? { engine: 'engine', gun: 'gun', vault: 'vault' }[e.part] : e.type;
+  items.push(place(model, e.pos, e.fwd, e.up, 1, e.halfLength ? INK_NEAR : INK_FAR, e.part === 'engine' || e.part === 'gun' || e.part === 'vault' ? tint : tint));
+  if (e.type === 'glider' || e.type === 'tug') {
+    const spun = rotateAbout(normalize(cross(e.up, cross(e.fwd, e.up))), e.up, time * 23 + e.id);
+    items.push(place('rotor', along(e.pos, e.up, 3.6), spun, e.up, e.type === 'tug' ? 1.15 : 1, 1.2));
+  }
+}
+
+const WARD_MODELS = { tram: 'tram', medic: 'medic' };
+
+/** Every model in this frame of a sortie. */
+export function sceneItems(world, time) {
+  const items = [];
+  const jet = world.jet;
+  if (world.phase !== 'crashing' && !(world.phase === 'over' && world.crash)) {
+    placeKestrel(items, jet, { darts: world.loadout.dart, burning: !world.condition.fuelOut, time });
+  } else {
+    // Two parachutes: in this city the crew always walks away.
+    const age = world.phaseTime;
+    for (const s of [-1, 1]) items.push(place('chute', add(world.crash.pos, [s * 13, 30 - Math.min(age, 4.2) * 2.4, s * 6]), normalize([Math.sin(time), 0, -1]), normalize([Math.sin(time * 1.3 + s) * 0.14, 1, 0]), 1, INK_NEAR));
+  }
+  for (const e of world.enemies) if (e.hp > 0) placePirate(items, e, time);
+  for (const w of world.wards) {
+    if (w.hp <= 0 || !WARD_MODELS[w.kind]) continue;
+    const sway = w.falling ? Math.sin(time * 3) * 0.3 : Math.sin(time * 1.1) * 0.06;
+    items.push(place(WARD_MODELS[w.kind], w.pos, w.fwd, w.kind === 'tram' ? normalize([sway, 1, 0]) : w.up, 1, INK_FAR));
+  }
+  for (const m of world.missiles) items.push(place('dart', m.pos, m.fwd, Math.abs(m.fwd[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0], m.friendly ? 1.3 : 1.7, 1.6, m.friendly ? null : [1, 0.2, 0.3, 0.6]));
+  const next = world.rings.find((r) => !r.passed);
+  for (const r of world.rings) if (!r.passed) placeRing(items, r, r === next ? TEAL : [0.35, 0.3, 0.6, 1], time, r === next);
+  if (wantsToLand(world) && world.phase === 'flying') for (const r of approachRings(jet)) placeRing(items, r, GREEN, time, false);
+  if (world.falling) placeRing(items, { pos: world.tram.pos, normal: [0, 0, 1], radius: 16 }, AMBER, time, true);
+  return items;
+}
+
+function placeRing(items, ring, tint, time, live) {
+  const size = ring.radius * (live ? 1 + Math.sin(time * 5) * 0.03 : 1);
+  const up = rotateAbout([0, 1, 0], ring.normal, time * (live ? 0.6 : 0.15));
+  items.push(place('ring', ring.pos, ring.normal, up, size, 0, tint));
+}
+
+/** The Kestrel on the title and in the hangar, posed as a thing to look at. */
+export function showpiece(view, time) {
+  const right = normalize(cross(view.fwd, view.up));
+  const top = cross(right, view.fwd);
+  const pos = add(add(along(view.pos, view.fwd, 30), scale(right, -4 + Math.sin(time * 0.5) * 0.7)), scale(top, -2.4 + Math.sin(time * 0.8) * 0.4));
+  const nose = normalize(add(add(scale(view.fwd, 0.42), scale(right, 0.86)), scale(top, 0.16)));
+  const side = normalize(cross(nose, add(top, add(scale(right, 0.18), scale(view.fwd, -0.62)))));
+  return { pos, fwd: nose, up: cross(side, nose), throttle: 0.9, burner: false, gear: 0 };
+}
+
+export function hangarView(time) {
+  const spot = [STRIP.x + 60, STRIP.y + 2.4, STRIP.z];
+  const a = time * 0.16 + 0.7;
+  const pos = add(spot, [Math.cos(a) * 27, 8.5, Math.sin(a) * 22]);
+  const fwd = normalize(add(scale(pos, -1), add(spot, [0, 0, 0])));
+  const right = normalize(cross(fwd, [0, 1, 0]));
+  const look = normalize(add(fwd, scale(right, 0.28)));
+  const r2 = normalize(cross(look, [0, 1, 0]));
+  return { view: { pos, fwd: look, up: cross(r2, look), fov: 0.95 }, jet: { pos: spot, fwd: [-1, 0, 0], up: [0, 1, 0], throttle: 0, burner: false, gear: 1 } };
+}

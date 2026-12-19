@@ -1,0 +1,100 @@
+// Shrike, the Gutterwind Gang's ace. She always says what she is about to do a beat before she does
+// it: her intent line and her last moves are on the pilot's screen, so beating her is reading her.
+import { add, along, distance, dot, normalize, scale, sub } from './vector-math.js';
+import { createPirate, hasShotAt, stayClear, steer, ENEMY_TYPES } from './pirates-and-their-minds.js';
+import { launchMissile, leadPoint, releaseFlares } from './weapons-cannon-darts-net-flares.js';
+
+/** Each move: how long it lasts, how fast it flies and the words on the rival panel. */
+export const SHRIKE_MOVES = {
+  stalk: { seconds: 6.5, speed: 128, says: () => 'SLIDING ONTO YOUR TAIL' },
+  climb: { seconds: 3.2, speed: 112, says: () => 'CLIMBING INTO THE SUN' },
+  dive: { seconds: 5, speed: 158, says: (prize) => `DIVING ON ${prize}` },
+  missile: { seconds: 2.6, speed: 110, says: () => 'ARMING A MISSILE: TAKE COVER' },
+  break: { seconds: 2.4, speed: 140, says: () => 'BREAKING HARD, FLARES OUT' },
+  limp: { seconds: 5, speed: 92, says: () => 'TRAILING SMOKE, RUNNING LOW' },
+};
+
+export function createShrike(pos, heading, more = {}) {
+  const e = createPirate('shrike', pos, heading, { flares: 3, mind: flyShrike, moves: [], ...more });
+  e.move = 'stalk';
+  e.moveLeft = 2.5;
+  return e;
+}
+
+/** Her current line for the rival panel. */
+export const shrikeIntent = (e) => `${e.name} IS ${SHRIKE_MOVES[e.move].says(e.prizeName ?? 'YOU')}`;
+
+function begin(e, world, move) {
+  if (e.move !== move) {
+    e.moves.unshift({ at: world.time, text: SHRIKE_MOVES[e.move].says(e.prizeName ?? 'YOU') });
+    e.moves.length = Math.min(e.moves.length, 3);
+  }
+  e.move = move;
+  e.moveLeft = SHRIKE_MOVES[move].seconds;
+  e.fired = false;
+  e.breakSide = world.random.next() < 0.5 ? -1 : 1;
+  world.emit('rivalMove', { rival: e, text: shrikeIntent(e) });
+}
+
+function chooseMove(e, world) {
+  const far = distance(e.pos, world.jet.pos);
+  if (e.hp < e.maxHp * 0.28 && world.random.next() < 0.55) return 'limp';
+  if (e.move === 'climb') return 'dive';
+  if (far > 450 && world.random.next() < 0.4) return 'missile';
+  return world.random.next() < 0.5 ? 'climb' : 'stalk';
+}
+
+/** She breaks when the player's lock is nearly closed, or a dart is on its way. */
+function feelsHunted(e, world) {
+  const dart = world.missiles.some((m) => m.friendly && m.target === e && distance(m.pos, e.pos) < 380);
+  return dart || (world.lock.target === e && world.lock.share > 0.97 && distance(e.pos, world.jet.pos) < 600);
+}
+
+function goalFor(e, world) {
+  const jet = world.jet;
+  const prize = e.prize ?? jet;
+  if (e.move === 'stalk') return along(add(jet.pos, scale(jet.up, 10)), jet.fwd, -95);
+  if (e.move === 'climb') return along(add(e.pos, [0, 130, 0]), e.fwd, 260);
+  if (e.move === 'dive') return leadPoint(e.pos, prize, 300);
+  if (e.move === 'missile') return jet.pos;
+  if (e.move === 'limp') return along(add(e.pos, [e.breakSide * 60, -30, 0]), e.fwd, 260);
+  const across = normalize([e.fwd[2] * e.breakSide, 0.25, -e.fwd[0] * e.breakSide]);
+  return along(along(e.pos, across, 200), e.fwd, 60);
+}
+
+function shrikeGuns(e, world, dt) {
+  e.wait -= dt;
+  const prey = e.move === 'dive' && e.prize ? e.prize : world.jet;
+  const far = distance(prey.pos, e.pos);
+  if (e.wait > 0 || far > 620 || world.phase !== 'flying') return;
+  const aim = normalize(sub(leadPoint(e.pos, prey, 420), e.pos));
+  if (dot(aim, e.fwd) < 0.972 || !hasShotAt(e, prey, 0.9)) return;
+  e.burst += 1;
+  e.wait = e.burst % 6 === 0 ? 1.5 : 0.09;
+  const r = () => world.random.range(-0.02, 0.02);
+  const d = normalize(add(aim, [r(), r(), r()]));
+  world.shots.push({ pos: along(e.pos, d, 11), velocity: scale(d, 420), life: 1.8, damage: 4.4, friendly: false, by: 'SHRIKE' });
+  world.emit('enemyShot', { pos: e.pos });
+}
+
+function flyShrike(e, world, dt) {
+  e.moveLeft -= dt;
+  if (e.move !== 'break' && e.move !== 'limp' && feelsHunted(e, world) && world.time - (e.lastBreak ?? -9) > 5) {
+    e.lastBreak = world.time;
+    begin(e, world, 'break');
+    if (e.flares > 0) {
+      e.flares -= 1;
+      releaseFlares(world, e, false);
+    }
+  } else if (e.moveLeft <= 0) begin(e, world, chooseMove(e, world));
+  if (e.move === 'missile' && !e.fired && e.moveLeft < 1.1 && hasShotAt(e, world.jet, 0.75)) {
+    e.fired = true;
+    launchMissile(world, e, 'SHRIKE');
+  }
+  const move = SHRIKE_MOVES[e.move];
+  steer(e, goalFor(e, world), dt, move.speed, e.move === 'break' ? 1.7 : ENEMY_TYPES.shrike.turn);
+  stayClear(e, world, 22);
+  // She flies over the harbour and the city, never far out of it.
+  if (Math.hypot(e.pos[0], e.pos[2]) > 3300) steer(e, [0, 260, 0], dt, move.speed, 1.6);
+  shrikeGuns(e, world, dt);
+}

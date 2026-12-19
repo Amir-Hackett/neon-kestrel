@@ -1,0 +1,262 @@
+// Neon Kestrel: boot and the one loop. Input is read every frame, the sortie advances in fixed 1/60 s
+// steps, and the frame is drawn from whatever is there.
+//
+// ?replay=<mission id> lets the demo pilot fly a sortie through this same loop. With it, &seed=N picks
+// the sortie, &mood=win|burner|hard|reckless how it is flown, &until=S holds the replay S seconds in (P goes
+// on), and &fast=1 runs it to its results sheet at once. ?screen=map|hangar opens that screen.
+import { createFlightState } from './throttle-and-turn-discipline.js';
+import { MISSIONS, medalsEarned } from './missions-with-different-goals.js';
+import { createInstruments } from './instruments-that-look-flown.js';
+import { drawHud } from './lock-brackets-and-rival-panel.js';
+import { STEP, createSortie, stepSortie } from './one-sortie-from-launch-to-verdict.js';
+import { createControls } from './controls-that-answer-at-every-speed.js';
+import { createChaseCamera, mapCamera } from './camera-that-never-fights-the-pilot.js';
+import { demoPilot } from './demo-pilot-who-flies-the-replays.js';
+import { createRadio } from './radio-chatter-that-matters.js';
+import { buyUpgrade, isOpen, logSortie, openLogbook, UPGRADES } from './hangar-upgrades-between-missions.js';
+import { HOOK, TOTALS, createButtons, drawHangar, drawMap, drawPause, drawResults, drawTitle } from './title-map-hangar-and-results-screens.js';
+import { buildAllModels, hangarView, hourOf, placeKestrel, sceneItems, showpiece, sunAt } from './scene-from-the-sortie.js';
+import { createRenderer } from './webgl-cel-renderer.js';
+import { createEffects } from './smoke-tracers-and-explosions.js';
+import { paintSignTexture } from './city-mesh-with-lit-windows.js';
+
+const LONGEST_FRAME = 0.1;
+const DEMO_MISSIONS = ['hotroof', 'tram', 'firstlight', 'duel'];
+
+const params = new URLSearchParams(window.location.search);
+const glass = document.getElementById('hud');
+const status = document.getElementById('status');
+const g = glass.getContext('2d');
+const renderer = createRenderer(document.getElementById('world'), buildAllModels(), paintSignTexture());
+const controls = createControls(glass);
+const instruments = createInstruments();
+const effects = createEffects();
+const camera = createChaseCamera();
+const radio = createRadio();
+const book = openLogbook();
+const ui = { buttons: createButtons(), pointer: [0, 0] };
+
+const game = { screen: 'title', selected: 0, upgrade: 0, world: null, replay: null, pay: 0, time: 0, behind: 0, demos: 0, view: null };
+
+function announce(text) {
+  status.textContent = text;
+}
+
+function show(screen) {
+  game.screen = screen;
+  controls.letGo();
+  if (screen === 'title') announce('Neon Kestrel. Press Enter for the city map.');
+  else announce(`${screen} screen.`);
+}
+
+function launch(missionId, replay = null) {
+  game.world = createSortie({ missionId, seed: replay?.seed ?? Math.floor(Math.random() * 1e6), upgrades: replay ? undefined : book.upgrades });
+  game.replay = replay;
+  game.behind = 0;
+  effects.clear();
+  camera.reset();
+  radio.clear();
+  game.view = camera.follow(game.world, STEP, 0);
+  show('flight');
+  announce(`${game.world.mission.title}. ${game.world.mission.goal}`);
+}
+
+function watchDemo() {
+  game.demos += 1;
+  launch(DEMO_MISSIONS[(game.demos - 1) % DEMO_MISSIONS.length], { seed: 1, mood: 'win', demo: true });
+}
+
+function finishSortie() {
+  const world = game.world;
+  game.pay = game.replay ? Math.round(world.outcome.score / (world.outcome.won ? 10 : 30)) : logSortie(book, world, medalsEarned(world));
+  show('results');
+  announce(`${world.outcome.won ? 'Won' : 'Lost'}: ${world.outcome.line}`);
+}
+
+/** One fixed step of flying: the same path for a player's hands and the demo pilot's. */
+function stepFlightScreen() {
+  const world = game.world;
+  const hands = game.replay ? demoPilot(world, game.replay.mood) : controls.read(STEP);
+  stepSortie(world, hands, STEP);
+  effects.react(world.events, world);
+  radio.hear(world.events, world);
+  world.events.length = 0;
+  effects.step(world, STEP);
+  radio.step(STEP);
+  instruments.settle(world, STEP);
+  game.view = camera.follow(world, STEP, effects.shake());
+  if (world.outcome) finishSortie();
+  else if (game.replay?.until && world.time >= game.replay.until) {
+    game.replay.until = 0;
+    game.replay.held = true;
+  }
+}
+
+const choose = (by) => {
+  game.selected = (game.selected + by + MISSIONS.length) % MISSIONS.length;
+};
+
+const ACTIONS = {
+  title: () => show('title'),
+  map: () => show('map'),
+  hangar: () => show('hangar'),
+  demo: watchDemo,
+  resume: () => show('flight'),
+  launch: () => isOpen(book, game.selected) && launch(MISSIONS[game.selected].id),
+  retry: () => launch(game.world.mission.id, game.replay && { ...game.replay, held: false }),
+};
+function act(action) {
+  if (!action) return;
+  const [name, index] = action.split(':');
+  if (name === 'pick') {
+    const again = game.screen === 'map' && game.selected === Number(index);
+    game.selected = Number(index);
+    if (again) ACTIONS.launch();
+    else show('map');
+  } else if (name === 'buy') buyUpgrade(book, UPGRADES[Number(index)]);
+  else ACTIONS[name]?.();
+}
+
+const KEYS = {
+  title: { Enter: 'map', Space: 'map', KeyV: 'demo', KeyH: 'hangar' },
+  map: { Enter: 'launch', Space: 'launch', KeyH: 'hangar', Escape: 'title' },
+  hangar: { Escape: 'map', KeyH: 'map' },
+  paused: { KeyP: 'resume', Enter: 'resume', Escape: 'map' },
+  results: { Enter: 'map', KeyR: 'retry', Escape: 'map' },
+};
+
+function answerKeys() {
+  for (const code of controls.takePresses()) {
+    if (game.screen === 'flight') {
+      if (game.replay?.demo && code !== 'KeyP') {
+        show('title');
+        return;
+      }
+      if (code === 'KeyP' && game.replay?.held) game.replay.held = false;
+      else if (code === 'KeyP' || code === 'Escape') show('paused');
+      continue;
+    }
+    if (game.screen === 'map' && (code === 'ArrowRight' || code === 'ArrowDown')) choose(1);
+    else if (game.screen === 'map' && (code === 'ArrowLeft' || code === 'ArrowUp')) choose(-1);
+    else if (game.screen === 'hangar' && code === 'ArrowDown') game.upgrade = (game.upgrade + 1) % UPGRADES.length;
+    else if (game.screen === 'hangar' && code === 'ArrowUp') game.upgrade = (game.upgrade + UPGRADES.length - 1) % UPGRADES.length;
+    else if (game.screen === 'hangar' && code === 'Enter') buyUpgrade(book, UPGRADES[game.upgrade]);
+    else act(KEYS[game.screen]?.[code]);
+  }
+  for (const [x, y] of controls.takeClicks()) {
+    if (game.screen === 'flight') {
+      if (game.replay?.demo) show('title');
+      continue;
+    }
+    act(ui.buttons.at(...toGlass(x, y)));
+  }
+}
+
+const toGlass = (x, y) => [(x * 800) / window.innerHeight, (y * 800) / window.innerHeight];
+
+/** The 3D behind this screen: the sortie, the map, or the jet on its roof. */
+function composeScene() {
+  const t = game.time;
+  if (game.screen === 'flight' || game.screen === 'paused' || game.screen === 'results') {
+    const night = hourOf(game.world.mission.id);
+    const bits = effects.collect(game.world, game.view, t, night);
+    return { view: game.view, time: t, night, sun: sunAt(night), items: sceneItems(game.world, t), hurt: effects.hurt(), ...bits };
+  }
+  if (game.screen === 'hangar') {
+    const { view, jet } = hangarView(t);
+    const items = [];
+    placeKestrel(items, jet, { burning: false, time: t });
+    return { view, time: t, night: 0.35, sun: sunAt(0.35), items, smoke: [], glow: [], hurt: 0 };
+  }
+  const view = mapCamera(t);
+  const items = [];
+  if (game.screen === 'title') placeKestrel(items, showpiece(view, t), { time: t, ink: 3.4 });
+  return { view, time: t, night: 0.4, sun: sunAt(0.4), haze: 0.3, items, smoke: [], glow: [], hurt: 0 };
+}
+
+function fitWindow() {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(window.innerWidth * ratio);
+  const h = Math.round(window.innerHeight * ratio);
+  renderer.resize(w, h);
+  if (glass.width !== w || glass.height !== h) {
+    glass.width = w;
+    glass.height = h;
+  }
+}
+
+function paint() {
+  fitWindow();
+  const scene = composeScene();
+  const viewProj = renderer.draw(scene.view, scene);
+  const k = glass.height / 800;
+  const w = glass.width / k;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, w, 800);
+  ui.buttons.clear();
+  ui.pointer = toGlass(...controls.pointer());
+  if (game.screen === 'title') drawTitle(g, w, viewProj, book, ui, game.time);
+  else if (game.screen === 'map') drawMap(g, w, viewProj, book, ui, game.selected);
+  else if (game.screen === 'hangar') drawHangar(g, w, book, ui, game.upgrade);
+  else if (game.screen === 'results') drawResults(g, w, game.world, ui, game.pay);
+  else {
+    const demo = game.replay?.demo ? { hook: HOOK, totals: TOTALS } : null;
+    drawHud(g, w, game.world, viewProj, { instruments, radioLine: radio.line(), time: game.time, demo });
+    if (game.screen === 'paused') drawPause(g, w, ui, game.world);
+  }
+  glass.style.cursor = game.screen === 'flight' ? 'none' : 'default';
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, LONGEST_FRAME);
+  last = now;
+  answerKeys();
+  const still = game.screen === 'paused' || game.replay?.held;
+  if (!still) game.time += dt;
+  if (game.screen === 'flight' && !still) {
+    game.behind += dt;
+    while (game.behind >= STEP && game.screen === 'flight' && !game.replay?.held) {
+      stepFlightScreen();
+      game.behind -= STEP;
+    }
+  }
+  paint();
+  requestAnimationFrame(frame);
+}
+
+/** Open what the address bar asks for. */
+function openFromAddress() {
+  const replay = params.get('replay');
+  const screen = params.get('screen');
+  if (screen === 'map' || screen === 'hangar') show(screen);
+  if (!replay) return;
+  const until = Number(params.get('until')) || 0;
+  launch(replay, { seed: Number(params.get('seed')) || 1, mood: params.get('mood') ?? 'win', demo: params.get('banner') !== '0', until });
+  // A held or fast replay runs the same steps back to back instead of waiting for the clock.
+  if (until || params.get('fast')) {
+    while (game.screen === 'flight' && !game.replay.held) {
+      stepFlightScreen();
+      game.time += STEP;
+    }
+  }
+}
+
+window.addEventListener('blur', () => {
+  if (game.screen === 'flight' && !game.replay) show('paused');
+});
+
+if (renderer) {
+  show('title');
+  openFromAddress();
+  requestAnimationFrame((now) => {
+    last = now;
+    frame(now);
+  });
+} else {
+  announce('Neon Kestrel needs WebGL 2.');
+  document.getElementById('sorry').hidden = false;
+}
+
+/** For play-tests: read the state, never write it. */
+window.neonKestrel = { state: () => ({ screen: game.screen, held: game.replay?.held === true, time: game.world?.time ?? 0, phase: game.world?.phase, outcome: game.world?.outcome ?? null, speed: game.world?.jet.speed }), parked: () => createFlightState([0, 0, 0], [0, 0, -1], 0) };
