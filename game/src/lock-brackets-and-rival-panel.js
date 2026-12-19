@@ -266,8 +266,10 @@ function drawPreview(g, w, world) {
   const decision = previewDecision(world.condition, world.jet, world.missionWon || (world.mustLand && !world.rival));
   const advice = wantsToLand(world) ? approachAdvice(world.jet) : '';
   const lines = [];
-  if (shot) lines.push([shot, shot.startsWith('FIRE') || shot.startsWith('NET NOW') ? LIT.red : LIT.amber]);
+  // On the way in, the landing comes first; only a shot that is ready now may speak over it.
+  const ready = shot.startsWith('FIRE') || shot.startsWith('NET NOW');
   if (advice) lines.push([advice, LIT.green]);
+  if (shot && (ready || !wantsToLand(world))) lines.push([shot, ready ? LIT.red : LIT.amber]);
   if (decision) lines.push([decision, LIT.teal]);
   if (world.missionWon && world.phase === 'flying') lines.push(['ENTER: BREAK OFF WITHOUT THE LANDING BONUS', LIT.cream]);
   lines.slice(0, 2).forEach(([text, colour], i) => {

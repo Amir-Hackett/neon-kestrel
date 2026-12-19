@@ -110,9 +110,12 @@ vec4 windowWall(vec3 n) {
   vec3 sharp = mix(wall, mix(dark, warm * 1.05, on), pane);
   // On the map (thin haze) the far windows are kept lit, so the whole city reads as a city.
   float far = 1.0 - smoothstep(0.2, 0.9, uHaze);
-  vec3 soft = mix(wall, mix(dark, mix(vec3(0.95, 0.68, 0.45), warm * 1.1, far), 0.40 + 0.35 * far * on), 0.40 + 0.35 * far);
+  // Once a window is smaller than a pixel it stops being a dot and joins one even glow.
+  float dots = 1.0 - smoothstep(0.75, 1.5, max(fuzz.x, fuzz.y));
+  float share = mix(0.42, on, dots);
+  vec3 soft = mix(wall, mix(dark, mix(vec3(0.95, 0.68, 0.45), warm * 1.1, far * dots), 0.40 + 0.35 * far * share), 0.40 + 0.35 * far * dots);
   soft *= 1.0 + 0.35 * far;
-  float glow = mix(on * pane * 0.42, 0.10 + 0.22 * far * on, blur);
+  float glow = mix(on * pane * 0.42, 0.10 + 0.22 * far * share, blur);
   return vec4(mix(sharp, soft, blur), glow);
 }
 
