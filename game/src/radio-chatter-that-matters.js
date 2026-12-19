@@ -20,7 +20,13 @@ const LINES = {
   scrape: [['tally', 'That was a BUILDING, Wren!']],
   landed: [['dove', 'Kestrel on the wire. Crew is running.']],
   won: [['dove', 'That did it, Kestrel. Bring her home.']],
-  crash: [['tally', 'Eject, eject!']],
+  crashTower: [['tally', 'Eject! That tower did not move one inch!']],
+  crashStreet: [['tally', 'Out, out! We just parked on the tram stop!']],
+  crashWater: [['wren', 'Ejecting! Can you swim, Tally?']],
+  crashFuel: [['wren', 'No fuel, no noise. Canopy off, Tally. Now.']],
+  crashShot: [['tally', 'She is spinning! Pull the handle, Wren, PULL IT!']],
+  crashRoof: [['dove', 'Crash crew to the roof! I see two chutes.']],
+  crashPirate: [['tally', 'We hit it! We actually hit it! Eject!']],
   bossDown: [['brack', 'My ship! My beautiful tolls!']],
   stall: [['wren', 'Too slow. Throttle, throttle!']],
 };
@@ -34,7 +40,7 @@ const TAUNTS = {
   break: ['Not today!', 'Too slow on the trigger.'],
   limp: ['You scratched her. You will pay.', 'Lucky shot!'],
 };
-const URGENT = new Set(['falling', 'enemyMissile', 'crash', 'fuelOut', 'won', 'bossDown', 'say']);
+const URGENT = new Set(['falling', 'enemyMissile','fuelOut', 'won', 'bossDown', 'say']);
 
 export function createRadio() {
   let now = null;
@@ -55,6 +61,13 @@ export function createRadio() {
   function hear(events, world) {
     for (const e of events) {
       if (e.type === 'say') speak(e.who, e.text, true);
+      else if (e.type === 'crash') {
+        // One line, the one that fits; nothing else is worth saying after it.
+        queue = [];
+        const key = `crash${e.cause[0].toUpperCase()}${e.cause.slice(1)}`;
+        now = null;
+        speak(...LINES[key][0], true);
+      }
       else if (e.type === 'rivalMove') {
         if (quiet <= 0) speak('shrike', pick(e.rival.move, TAUNTS[e.rival.move]), false);
       } else if (e.type === 'launch') speak(...pick(e.again ? 'relaunch' : 'launch', LINES[e.again ? 'relaunch' : 'launch']), true);

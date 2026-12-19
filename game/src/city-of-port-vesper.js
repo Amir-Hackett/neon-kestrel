@@ -43,6 +43,10 @@ export const DRUMS = [];
 export const SIGNS = [];
 /** Small lights: lanterns, mast lamps, pier lamps. */
 export const LAMPS = [];
+/** Traffic lights at the quiet crossings, trees in the parks and rails in the yards: seen, never struck. */
+export const SIGNALS = [];
+export const TREES = [];
+export const RAILS = [];
 
 const SIGN_WORDS = 16;
 const dice = createRandom(20261219);
@@ -224,9 +228,60 @@ function buildHarbourMouth() {
   LAMPS.push({ x, y: 90, z, colour: 'lantern' });
 }
 
+/** One suburb block: six low houses, a park, or a warehouse and its yard. */
+function fillBlock(x, z, hx, hz, warehouses) {
+  const roll = dice.next();
+  if (roll < 0.16) {
+    for (let i = 0; i < 13; i += 1) TREES.push({ x: x + dice.range(-hx, hx), z: z + dice.range(-hz, hz), high: dice.range(9, 17) });
+    LAMPS.push({ x, y: 9, z, colour: 'white' });
+  } else if (roll < 0.16 + warehouses) {
+    box(x, z - hz * 0.25, hx * 0.82, hz * 0.5, GROUND, GROUND + dice.range(12, 20), 'shed', 'A WAREHOUSE', Math.floor(dice.next() * 4));
+    LAMPS.push({ x: x - hx * 0.7, y: 13, z: z + hz * 0.7, colour: 'white' }, { x: x + hx * 0.7, y: 13, z: z + hz * 0.7, colour: 'white' });
+  } else {
+    for (const dx of [-0.66, 0, 0.66]) {
+      for (const dz of [-0.5, 0.5]) box(x + dx * hx, z + dz * hz, hx * 0.23, hz * 0.28, GROUND, GROUND + dice.range(8, 19), 'house', 'A QUIET HOUSE', Math.floor(dice.next() * 5));
+    }
+    if (dice.next() < 0.5) TREES.push({ x: x + hx * 0.33, z, high: dice.range(8, 13) }, { x: x - hx * 0.33, z, high: dice.range(8, 13) });
+  }
+}
+
+/** Streets, crossings with traffic lights, and something on every block between them. */
+function layBlocks(xs, zs, warehouses) {
+  const [x0, x1, z0, z1] = [xs[0], xs[xs.length - 1], zs[0], zs[zs.length - 1]];
+  for (const x of xs) ROADS.push({ x0: x, z0, x1: x, z1, width: 16 });
+  for (const z of zs) ROADS.push({ x0, z0: z, x1, z1: z, width: 16 });
+  xs.forEach((x, i) => zs.forEach((z, k) => {
+    if ((i + k) % 2 === 0) SIGNALS.push({ x: x + 10, z: z + 10, green: (i * 3 + k) % 3 !== 0 });
+    if (i + 1 < xs.length && k + 1 < zs.length) fillBlock((x + xs[i + 1]) / 2, (z + zs[k + 1]) / 2, (xs[i + 1] - x) / 2 - 16, (zs[k + 1] - z) / 2 - 16, warehouses);
+  }));
+}
+
+/** The low city round the tall one: suburbs to the north, sheds by the yards, and lit roads out to the hills. */
+function buildLowCity() {
+  const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+  layBlocks(range(-1000, 640, 164), range(-2290, -1200, 155), 0.1);
+  layBlocks(range(-2090, -1060, 170), range(-2290, -1360, 155), 0.4);
+  layBlocks(range(-2090, -1060, 170), range(-195, 175, 122), 0.5);
+  for (const x of [-1830, -1000, -508, 148, 655, 1300, 2060]) {
+    ROADS.push({ x0: x, z0: -3960, x1: x, z1: -2290, width: 18 });
+    for (let z = -3900; z < -2330; z += 130) {
+      LAMPS.push({ x: x + 13, y: 12, z, colour: 'white' });
+      if (dice.next() < 0.55) box(x + (dice.next() < 0.5 ? -44 : 44), z + 40, 15, 11, GROUND, GROUND + dice.range(8, 13), 'house', 'A HILL FARM', Math.floor(dice.next() * 5));
+      else for (let i = 0; i < 5; i += 1) TREES.push({ x: x + dice.range(30, 150) * (i % 2 ? 1 : -1), z: z + dice.range(-50, 50), high: dice.range(9, 18) });
+    }
+  }
+  ROADS.push({ x0: -2300, z0: -3080, x1: 2500, z1: -3080, width: 18 });
+  for (let row = 0; row < 11; row += 1) {
+    const z = -1300 + row * 104;
+    RAILS.push({ x0: -2060, x1: -1070, z }, { x0: -2060, x1: -1070, z: z + 34 });
+    for (let x = -1960; x < -1080; x += 220) LAMPS.push({ x, y: 17, z: z + 17, colour: 'white' });
+  }
+}
+
 land(-2120, -2320, 745, 190);
 land(745, -2320, 2320, -925);
 land(-1400, 1125, 900, 2120);
+land(-2400, -4040, 2600, -2320);
 buildGlassMile();
 buildLanternCanals();
 buildSwitchbackYards();
@@ -234,6 +289,7 @@ buildCutterDocks();
 buildLongSpan();
 buildHangarHeights();
 buildHarbourMouth();
+buildLowCity();
 
 // ---- what the rules ask of the city ----
 
@@ -262,6 +318,15 @@ export function solidAt(p, reach = 0) {
     if (p[0] > b.x0 - reach && p[0] < b.x1 + reach && p[2] > b.z0 - reach && p[2] < b.z1 + reach && p[1] > b.y0 - reach && p[1] < b.y1 + reach) return b;
   }
   return null;
+}
+
+/** What something falling from a point would land on: the roof below it, else the street or the water. */
+export function restUnder(p) {
+  let top = surfaceAt(p[0], p[2]);
+  for (const b of boxesAt(p[0], p[2])) {
+    if (p[0] > b.x0 && p[0] < b.x1 && p[2] > b.z0 && p[2] < b.z1 && b.y1 <= p[1] + 3) top = Math.max(top, b.y1);
+  }
+  return top;
 }
 
 /** The outward normal of the block's face nearest to a point, and how deep the point is. */

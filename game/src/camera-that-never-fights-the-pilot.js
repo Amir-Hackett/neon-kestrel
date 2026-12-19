@@ -1,7 +1,8 @@
 // The chase camera. It trails the jet's path, not its wingtips: it leans only part of the way into a
 // bank, looks into the turn, backs off with speed, slides forward off walls, and never spins in a roll.
-import { add, along, blend, clamp, cross, dot, ease, mix, normalize, scale, sub } from './vector-math.js';
-import { solidAt, STRIP } from './city-of-port-vesper.js';
+import { add, along, blend, clamp, cross, dot, ease, mix, normalize, scale, smooth, sub } from './vector-math.js';
+import { firstBlock, solidAt, STRIP } from './city-of-port-vesper.js';
+import { sinceImpact } from './crashes-that-break-the-jet-apart.js';
 import { FLIGHT, rightOf } from './throttle-and-turn-discipline.js';
 
 export const CAMERA = { back: 25, high: 9.4, lookAhead: 60, lean: 0.34, fov: 1.04, fastFov: 1.24 };
@@ -12,6 +13,8 @@ export function createChaseCamera() {
   let up = [0, 1, 0];
   let fov = CAMERA.fov;
   let orbit = null;
+  let swing = 1;
+  let ending = null;
 
   /** Out of the walls: step toward the jet until the lens is clear. */
   function clearOfWalls(from, toward) {
@@ -59,16 +62,38 @@ export function createChaseCamera() {
     return { pos: add(lens, jolt), fwd, up, fov };
   }
 
-  /** After a crash: hang back, circle the wreck slowly and let it be read. */
-  function watchWreck(spot, dt, shake) {
-    // Start from the side the jet came in on: that is the open air. Then only sway.
-    orbit ??= pos ? Math.atan2(pos[2] - spot[2], pos[0] - spot[0]) : 0.6;
-    orbit += dt * 0.07;
-    const want = add(spot, [Math.cos(orbit) * 62, 34, Math.sin(orbit) * 62]);
-    pos = overRoofs(pos ? blend(pos, overRoofs(want), ease(1.4, dt)) : want);
-    fwd = normalize(blend(fwd, normalize(sub(spot, pos)), ease(3, dt)));
+  /** A seat looking at a wreck from an angle, and whether anything stands in between. */
+  function seatAt(spot, angle, reach, high) {
+    const seat = overRoofs(add(spot, [Math.cos(angle) * reach, high, Math.sin(angle) * reach]));
+    return { seat, clear: firstBlock(seat, add(spot, [0, 6, 0])) === null };
+  }
+
+  /** After a crash: start close, pull back and up, and circle so that every side of it is seen. */
+  function watchWreck(world, dt, shake) {
+    const spot = world.crash.pos;
+    const t = sinceImpact(world);
+    const wall = world.wreck?.wall;
+    // Begin on the side of the open air: off the wall it hit, or the way the jet came in.
+    orbit ??= wall ? Math.atan2(wall[2], wall[0]) + 0.35 : pos ? Math.atan2(pos[2] - spot[2], pos[0] - spot[0]) : 0.6;
+    const out = smooth(0.2, 3.4, t);
+    const reach = t < 0 ? 48 : mix(36, 58, out);
+    const high = t < 0 ? 16 : mix(11, 21, out);
+    const open = (angle) => {
+      const s = seatAt(spot, angle, reach, high);
+      return s.clear && s.seat[1] < spot[1] + high + 14;
+    };
+    const next = orbit + swing * dt * (t < 0 ? 0.1 : 0.34);
+    // It swings on round while the view stays open, and turns back where a building would hide the wreck;
+    // if the wreck has slid somewhere it cannot be seen from here, it goes to the nearest side that can.
+    if (open(next)) orbit = next;
+    else if (open(orbit)) swing = -swing;
+    else orbit = [0.2, 0.45, 0.8, 1.2, 1.7, 2.3, 3].flatMap((d) => [orbit + d, orbit - d]).find(open) ?? orbit;
+    const best = seatAt(spot, orbit, reach, high);
+    pos = overRoofs(pos ? blend(pos, best.seat, ease(t < 0 ? 2.2 : 1.9, dt)) : best.seat);
+    fwd = normalize(blend(fwd, normalize(sub(add(spot, [0, 5, 0]), pos)), ease(5, dt)));
     up = normalize(blend(up, [0, 1, 0], ease(3, dt)));
-    return { pos: add(pos, [Math.random() * shake, Math.random() * shake, 0]), fwd, up, fov: CAMERA.fov };
+    const jolt = [0, 0, 0].map(() => (Math.random() - 0.5) * shake * 1.6);
+    return { pos: overRoofs(add(pos, jolt)), fwd, up, fov: CAMERA.fov };
   }
 
   /** On deck the camera stands off the strip's shoulder while the crew work. */
@@ -82,7 +107,7 @@ export function createChaseCamera() {
   }
 
   function follow(world, dt, shake) {
-    if (world.crash) return watchWreck(world.crash.pos, dt, shake);
+    if (world.crash) return watchWreck(world, dt, shake);
     if (world.phase === 'deck' || (world.phase === 'over' && world.landing)) return watchDeck(world.jet, dt);
     return chase(world.jet, dt, shake);
   }
@@ -94,9 +119,13 @@ export function createChaseCamera() {
   function results(world, time) {
     const wreck = world.crash?.pos;
     const spot = wreck ?? world.jet.pos;
-    const a = (wreck ? 0.9 : 2.5) + Math.sin(time * 0.16) * 0.14;
-    const reach = wreck ? 40 : 35;
-    const lens = overRoofs(add(spot, [Math.cos(a) * reach, wreck ? 15 : 11, Math.sin(a) * reach]));
+    // The wreck is seen from its open side, chosen once; then the view only sways.
+    const wall = world.wreck?.wall;
+    const first = wall ? Math.atan2(wall[2], wall[0]) : 0.9;
+    if (wreck) ending ??= [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1].map((d) => first + d).find((a) => seatAt(spot, a - 0.15, 38, 13).clear && seatAt(spot, a + 0.15, 38, 13).clear) ?? first;
+    const a = (wreck ? ending : 2.5) + Math.sin(time * 0.16) * 0.14;
+    const reach = wreck ? 38 : 35;
+    const lens = overRoofs(add(spot, [Math.cos(a) * reach, wreck ? 13 : 11, Math.sin(a) * reach]));
     const to = normalize(sub(spot, lens));
     const side = normalize(cross(to, [0, 1, 0]));
     const look = normalize(add(add(to, scale(side, -0.34)), [0, wreck ? -0.02 : 0.13, 0]));
@@ -107,6 +136,8 @@ export function createChaseCamera() {
     pos = null;
     fov = CAMERA.fov;
     orbit = null;
+    ending = null;
+    swing = 1;
   }
   return { follow, results, reset };
 }

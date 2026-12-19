@@ -69,6 +69,17 @@ export function bankOf(body) {
   return Math.atan2(-r[1], body.up[1]);
 }
 
+/** Metres of height it takes to roll upright and level out of this dive, at this speed, in this state. */
+export function heightToLevelOut(body, handling = 1) {
+  const dive = Math.asin(clamp(-body.fwd[1], 0, 1));
+  const radius = body.speed / (FLIGHT.pitchRate * turnAuthority(body.speed) * handling);
+  const rollFirst = 0.35 + Math.abs(bankOf(body)) / (FLIGHT.rollRate * 0.7);
+  return radius * (1 - Math.cos(dive)) + body.speed * Math.sin(dive) * rollFirst;
+}
+
+/** The tightest level turn at a speed, as a radius in metres: what a gap between towers must allow. */
+export const tightestTurn = (speed, handling = 1) => speed / ((FLIGHT.bankTurnRate + FLIGHT.pitchRate) * 0.95 * turnAuthority(speed) * handling);
+
 /** Share of hard turning done inside the corner band: the "turn discipline" on the results sheet. */
 export const turnDiscipline = (body) => (body.hardTurnTime < 1 ? 1 : body.cornerTurnTime / body.hardTurnTime);
 

@@ -91,11 +91,29 @@ function stepLock(world, dt) {
   } else lock.share = Math.max(0, lock.share - dt * 0.9);
 }
 
+/** Which way to a target that is off the glass, or too far to lock: '' when the nose is near enough. */
+export function wayToTarget(jet, target) {
+  const to = normalize(sub(target.pos, jet.pos));
+  const ahead = dot(to, jet.fwd);
+  const aside = dot(to, rightOf(jet));
+  const turn = aside < 0 ? 'LEFT' : 'RIGHT';
+  if (ahead < -0.25) return `TARGET BEHIND YOU: TURN ${turn}`;
+  if (Math.acos(clamp(ahead, -1, 1)) >= LOCK.cone) {
+    const above = to[1] - jet.fwd[1];
+    if (Math.abs(above) > Math.abs(aside) * 1.3) return above > 0 ? 'TARGET ABOVE YOU: PULL UP TO IT' : 'TARGET BELOW YOU: NOSE DOWN';
+    return `TARGET ON YOUR ${turn}: TURN ${turn}`;
+  }
+  const far = distance(target.pos, jet.pos);
+  return far >= LOCK.range ? `TARGET ${(far / 1000).toFixed(1)} KM OFF: CLOSE TO ${(LOCK.range / 1000).toFixed(1)}` : '';
+}
+
 /** What pressing the trigger would do right now, said before it is pressed. */
 export function previewShot(world) {
   const { lock, loadout, jet } = world;
   if (!lock.target) return '';
   const far = distance(lock.target.pos, jet.pos);
+  const way = wayToTarget(jet, lock.target);
+  if (way && lock.share < LOCK.fireFrom) return way;
   if (lock.target.tagOnly) return loadout.net > 0 ? (far < 420 ? `NET NOW: TAGS HER, ${loadout.net} NETS LEFT` : 'DO NOT SHOOT: CLOSE TO 400 M AND NET HER') : 'NO NETS: LAND TO RELOAD';
   if (lock.hidden) return 'NO LOCK: TOWER IN THE WAY';
   if (loadout.dart === 0) return loadout.cannon > 0 ? 'DARTS GONE: CANNON OR LAND TO REARM' : 'WINCHESTER: LAND TO REARM';

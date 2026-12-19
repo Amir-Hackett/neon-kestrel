@@ -261,7 +261,8 @@ function needsTheRooftop(world) {
 /**
  * One step of flying. `mood` is 'win' (fly the mission, then land), or a way to lose that a player
  * could also choose: 'burner' holds the afterburner until the tanks are dry, 'hard' slams the landing,
- * 'reckless' never looks at the roofs.
+ * 'reckless' never looks at the roofs, 'street' and 'water' pull up too late, 'idle' sits under the guns
+ * and 'wait' lets the clock run out.
  */
 export function demoPilot(world, mood = 'win') {
   const c = { ...IDLE_CONTROLS };
@@ -273,6 +274,9 @@ export function demoPilot(world, mood = 'win') {
   world.goingHome = world.goingHome || needsTheRooftop(world);
   if (mood === 'burner') return flyDry(world, c);
   if (mood === 'reckless') return flyReckless(world, c);
+  if (mood === 'street') return flyTooLow(world, c, [-180, 0, -1152]);
+  if (mood === 'water') return flyTooLow(world, c, [260, 0, 440]);
+  if (mood === 'idle' || mood === 'wait') return flyIdle(world, c, mood === 'wait');
   const homeward = world.mustLand || world.missionWon || world.goingHome || mood === 'hard';
   // Never turn for home between two walls: run the street out first.
   const street = world.mission.id === 'duel' && (world.street ?? world.rival.run);
@@ -316,6 +320,35 @@ function flyDry(world, c) {
 function flyReckless(world, c) {
   flyAt(world, c, [-150, 120, -450], { low: true, speed: 190 });
   c.burner = world.time > 1;
+  return c;
+}
+
+/** Dive on a place and pull up too late: the avenue for 'street', the harbour for 'water'. */
+function flyTooLow(world, c, place) {
+  const jet = world.jet;
+  const over = Math.hypot(place[0] - jet.pos[0], place[2] - jet.pos[2]);
+  if (over > 420 && !world.diving) flyAt(world, c, [place[0], 330, place[2]], { speed: 150 });
+  else {
+    world.diving = true;
+    const off = wrapAngle(yawOf(sub(place, jet.pos)) - yawOf(jet.fwd));
+    c.bank = clamp(over > 60 ? off * 2 : 0, -1, 1);
+    c.pitch = clamp((-0.6 - pitchOf(jet)) * 3, -1, 1);
+    holdSpeed(jet, c, 165);
+  }
+  return c;
+}
+
+/** Fly level circles and fight back with nothing: over the pirates to be shot down, or far out to run the clock down. */
+function flyIdle(world, c, far) {
+  const foe = world.enemies.find((e) => e.hp > 0 && e.type === 'shrike') ?? world.enemies.find((e) => e.hp > 0 && e.part !== 'vault');
+  const middle = far || !foe ? [-900, 420, 2900] : add(foe.pos, [0, 60, 0]);
+  if (far && (isBingo(world.condition, world.jet) || world.goingHome)) {
+    world.goingHome = true;
+    flyApproach(world, c);
+    return c;
+  }
+  const around = world.time * 0.2;
+  flyAt(world, c, add(middle, far ? [Math.cos(around) * 420, 0, Math.sin(around) * 420] : [0, 0, 0]), { speed: far ? 105 : 85 });
   return c;
 }
 

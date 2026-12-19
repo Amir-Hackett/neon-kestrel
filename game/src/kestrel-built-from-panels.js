@@ -1,7 +1,8 @@
 // The Kestrel, modelled panel by panel: a wide wedge body, raked box intakes, two round engines low at
 // the back, straight swept wings with square tips, leaning twin fins, a long gold two-seat canopy and a
 // falcon's face. Nose is -z, right wing +x. One unit is a metre.
-import { createMeshBuilder, MATERIAL, rgb } from './low-poly-mesh-builder.js';
+import { createMeshBuilder, FLOATS, MATERIAL, rgb } from './low-poly-mesh-builder.js';
+import { PIECES } from './crashes-that-break-the-jet-apart.js';
 
 const PAINT = {
   slate: rgb('#33475f'), slateLight: rgb('#45607d'), slateDark: rgb('#22303f'), belly: rgb('#2a394b'),
@@ -119,10 +120,13 @@ function buildTail(m) {
       { to: 0.56, colour: PAINT.slate }, { to: 0.7, colour: PAINT.orange }, { to: 0.83, colour: PAINT.cream }, { to: 1, colour: PAINT.dark },
     ];
     m.blade([s * 2.0, 0.6, 3.5], [s * 2.0, 0.6, 8.1], [s * 3.45, 5.0, 7.2], [s * 3.45, 5.0, 9.0], 0.36, 0.14, fin);
-    // Flat straight-edged tailplanes and small canards.
+    // Flat straight-edged tailplanes.
     m.blade([s * 2.2, -0.02, 6.2], [s * 2.2, -0.02, 9.1], [s * 5.7, -0.02, 8.6], [s * 5.7, -0.02, 9.9], 0.24, 0.1, [{ to: 0.74, colour: PAINT.slate }, { to: 1, colour: PAINT.orange }]);
-    m.blade([s * 1.2, 0.36, -5.7], [s * 1.2, 0.36, -4.1], [s * 3.3, 0.36, -4.0], [s * 3.3, 0.36, -3.2], 0.16, 0.08, [{ to: 0.7, colour: PAINT.slateLight }, { to: 1, colour: PAINT.cream }]);
   });
+}
+
+function buildCanards(m) {
+  m.bothSides((s) => m.blade([s * 1.2, 0.36, -5.7], [s * 1.2, 0.36, -4.1], [s * 3.3, 0.36, -4.0], [s * 3.3, 0.36, -3.2], 0.16, 0.08, [{ to: 0.7, colour: PAINT.slateLight }, { to: 1, colour: PAINT.cream }]));
 }
 
 /** Two large round engines, low at the back, glowing teal inside dark petals. */
@@ -147,8 +151,28 @@ export function buildKestrel() {
   buildCanopy(m);
   buildWings(m);
   buildTail(m);
+  buildCanards(m);
   buildEngines(m);
   return m.withOutlineDirections();
+}
+
+/** The same panels as the whole jet, in the nine pieces a crash leaves. */
+export function buildKestrelParts() {
+  const piece = (name, side, ...builders) => {
+    const m = createMeshBuilder();
+    const half = side ? { ...m, bothSides: (part) => part(side) } : m;
+    for (const build of builders) build(half);
+    const data = m.withOutlineDirections();
+    const middle = PIECES[name];
+    for (let i = 0; i < data.length; i += FLOATS) for (let k = 0; k < 3; k += 1) data[i + k] -= middle[k];
+    return data;
+  };
+  return {
+    partBody: piece('partBody', 0, buildBody, buildIntakes), partNose: piece('partNose', 0, buildNose, buildCanards), partCanopy: piece('partCanopy', 0, buildCanopy),
+    partWingL: piece('partWingL', -1, buildWings), partWingR: piece('partWingR', 1, buildWings),
+    partFinL: piece('partFinL', -1, buildTail), partFinR: piece('partFinR', 1, buildTail),
+    partEngineL: piece('partEngineL', -1, buildEngines), partEngineR: piece('partEngineR', 1, buildEngines),
+  };
 }
 
 /** One homing dart with its orange tip; hung under the wing while any are left, then flown. */

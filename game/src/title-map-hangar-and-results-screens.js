@@ -6,7 +6,8 @@ import { MEDAL_COUNT, MISSIONS, medalsEarned } from './missions-with-different-g
 import { ENEMY_TYPES } from './pirates-and-their-minds.js';
 import { WEAPONS } from './weapons-cannon-darts-net-flares.js';
 import { fuelShare } from './fuel-and-damage-decisions.js';
-import { turnDiscipline } from './throttle-and-turn-discipline.js';
+import { FLIGHT, tightestTurn, toKmh, turnDiscipline } from './throttle-and-turn-discipline.js';
+import { LANDING } from './landings-and-crashes-that-read.js';
 import { KEY_CARD } from './controls-that-answer-at-every-speed.js';
 import { UPGRADES, MOST_LEVELS, canBuy, costOf, isOpen, medalsHeld } from './hangar-upgrades-between-missions.js';
 import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
@@ -253,10 +254,21 @@ function whyItWentWrong(world) {
 
 /** What to do differently, for the thing that really cost this sortie; else the mission's own advice. */
 function nextTime(world) {
-  const { condition, mission } = world;
-  if (condition.fuel <= 0) return 'EASE OFF THE BURNER, AND LAND TO REFUEL AT 25%.';
-  if (condition.hull <= 0) return 'PUT A TOWER BETWEEN YOU AND THE GUNS, AND LAND FOR REPAIRS AT 40% HULL.';
-  return mission.coach.toUpperCase();
+  const { mission, crash } = world;
+  if (!crash) return mission.coach.toUpperCase();
+  const kmh = Math.round(toKmh(crash.speed));
+  if (crash.cause === 'fuel') return 'EASE OFF THE BURNER, AND LAND TO REFUEL AT 25%.';
+  if (crash.cause === 'shot') return 'PUT A TOWER BETWEEN YOU AND THE GUNS, AND LAND FOR REPAIRS AT 40% HULL.';
+  if (crash.cause === 'roof') return `COME IN UNDER ${Math.round(toKmh(LANDING.fastest))} KM/H, GEAR DOWN, SINKING LESS THAN ${LANDING.softSink} M/S.`;
+  if (crash.cause === 'pirate') return `BREAK AWAY SOONER: AT ${kmh} KM/H YOUR TIGHTEST TURN IS ${Math.round(tightestTurn(crash.speed) / 10) * 10} M.`;
+  if (crash.cause === 'tower') {
+    const corner = FLIGHT.cornerHigh;
+    const [now, best] = [crash.speed, corner].map((v) => Math.round(tightestTurn(v) / 10) * 10);
+    return crash.speed > corner + 8 ? `SLOW DOWN TO TURN: AT ${kmh} KM/H YOU NEEDED ${now} M, AT ${Math.round(toKmh(corner))} ONLY ${best} M.` : `TURN OR CLIMB SOONER: AT ${kmh} KM/H YOUR TIGHTEST TURN IS ${now} M.`;
+  }
+  if (crash.stalled) return `THROTTLE UP: UNDER ${Math.round(toKmh(FLIGHT.stall))} KM/H THE WINGS STOP FLYING AND THE NOSE DROPS.`;
+  const need = Math.max(10, Math.ceil(crash.neededToLevel / 10) * 10);
+  return `PULL UP SOONER: AT ${kmh} KM/H YOU NEEDED ${need} M TO LEVEL OUT.`;
 }
 
 function tiles(world, pay) {

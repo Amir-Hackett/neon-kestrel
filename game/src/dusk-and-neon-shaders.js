@@ -162,7 +162,8 @@ void main() {
   else if (vMaterial == 5) c = roadway();
   else if (vMaterial == 6) {
     vec2 g = fract(vWorld.xz / 32.0);
-    float seam = step(0.96, max(g.x, g.y));
+    // The paving lines fade out with distance, so far ground is ground and not a tiled floor.
+    float seam = step(0.96, max(g.x, g.y)) * (1.0 - smoothstep(0.01, 0.05, max(fwidth(vWorld.x), fwidth(vWorld.z)) / 32.0));
     c.rgb = bands(vColour, n) * (0.82 + 0.25 * hash(floor(vWorld.xz / 32.0))) + vec3(0.10, 0.05, 0.10) + seam * 0.05;
   }
   else { c.rgb = bands(vColour, n) + step(0.9, dot(reflect(-uKey, n), normalize(uEye - vWorld))) * 0.5; }
@@ -262,20 +263,37 @@ layout(location=3) in float aKind;
 uniform mat4 uViewProj;
 out vec2 vAt;
 out vec4 vColour;
+out vec3 vWorld;
 flat out int vKind;
 void main() {
   vAt = aAt;
+  vWorld = aPos;
   vColour = aColour;
   vKind = int(aKind + 0.5);
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }`;
 
-/** Sprites: 0 soft glow, 1 inked cartoon puff, 2 streak, 3 net, 4 burst star, 5 plain ribbon, 6 light beam. */
+/**
+ * Sprites: 0 soft glow, 1 inked cartoon puff, 2 streak, 3 net, 4 burst star, 5 plain ribbon, 6 light beam,
+ * 7 inked flame (its colour carries a seed and its age), 8 glass shard, 9 the hole a jet leaves in a tower.
+ */
 export const SPRITE_FRAGMENT = `${HEAD}
 in vec2 vAt;
 in vec4 vColour;
+in vec3 vWorld;
 flat in int vKind;
+uniform vec4 uFloor;
+uniform vec4 uWall;
 out vec4 frag;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+/** Near a crash, fire and smoke thin out where they meet the ground and the wall: never a straight cut. */
+float soften() {
+  if (uFloor.w <= 0.0 || vKind == 9 || vKind == 5) return 1.0;
+  if (distance(vWorld.xz, uFloor.xz) > uFloor.w) return 1.0;
+  float a = smoothstep(uFloor.y - 0.2, uFloor.y + 2.6, vWorld.y);
+  if (dot(uWall.xyz, uWall.xyz) > 0.5) a *= smoothstep(-0.2, 2.6, dot(uWall.xyz, vWorld) - uWall.w);
+  return a;
+}
 void main() {
   float r = length(vAt);
   float a = 0.0;
@@ -283,7 +301,9 @@ void main() {
   if (vKind == 0) a = pow(max(1.0 - r, 0.0), 2.0);
   else if (vKind == 1) {
     float t = atan(vAt.y, vAt.x);
-    float edge = 0.84 + 0.10 * sin(t * 5.0 + vColour.r * 40.0);
+    // Each puff is dealt its own colour by a hair, and that hair turns and lumps its outline.
+    float seed = fract(vColour.r * 97.0) * 6.283;
+    float edge = 0.84 + 0.045 * sin(t * 4.0 + seed) + 0.045 * sin(t * 7.0 - seed * 2.0) + 0.03 * sin(t * 11.0 + seed * 3.0);
     a = step(r, edge);
     float lit = step(0.18, dot(normalize(vec2(-0.4, 0.9)), vAt) + 0.30);
     c *= mix(0.62, 1.0, lit);
@@ -301,12 +321,42 @@ void main() {
     c = mix(vec3(1.0), c, smoothstep(0.1, 0.5, r));
   }
   else if (vKind == 5) a = 1.0;
+  else if (vKind == 7) {
+    // Four flat layers inside one ragged ink line; as it ages the hot ones shrink and the rest goes to smoke.
+    float seed = vColour.r * 40.0, age = vColour.g;
+    vec2 q = vec2(vAt.x * (1.0 + 0.45 * max(vAt.y, 0.0)), vAt.y * 0.94 + 0.04);
+    float t = atan(q.y, q.x), d = length(q);
+    float ragged = 0.74 + 0.09 * sin(t * 3.0 + seed) + 0.08 * sin(t * 7.0 - seed * 1.7) + 0.05 * sin(t * 13.0 + seed * 2.3);
+    a = step(d, ragged);
+    float low = length(q + vec2(0.06, 0.16)) / ragged;
+    vec3 smoke = mix(vec3(0.20, 0.14, 0.22), vec3(0.30, 0.23, 0.33), step(0.1, q.y + q.x * -0.4));
+    c = mix(vec3(0.80, 0.17, 0.10), smoke, smoothstep(0.42, 0.62, age));
+    float hot = 1.0 - age * 1.35;
+    c = mix(c, vec3(1.0, 0.43, 0.10), step(low, 0.80 * hot));
+    c = mix(c, vec3(1.0, 0.76, 0.22), step(low, 0.55 * hot));
+    c = mix(c, vec3(1.0, 0.95, 0.70), step(low, 0.28 * hot));
+    c = mix(c, vec3(0.05, 0.03, 0.08), step(ragged - 0.085, d));
+  }
+  else if (vKind == 8) {
+    a = step(abs(vAt.x + vAt.y * 0.4) * 1.7 + abs(vAt.y), 0.9);
+    c = mix(c * 0.55, c, step(0.0, vAt.x + vAt.y));
+  }
+  else if (vKind == 9) {
+    float t = atan(vAt.y, vAt.x);
+    float edge = 0.40 + 0.07 * sin(t * 5.0 + 1.0) + 0.06 * sin(t * 11.0) + 0.03 * sin(t * 23.0);
+    // Round the hole the lights are out, pane by pane, with a few still flickering at the rim of it.
+    vec2 pane = floor(vAt * 7.0);
+    float out9 = step(length((pane + 0.5) / 7.0), 0.74 + 0.26 * hash(pane));
+    a = max(step(r, edge), out9 * 0.80);
+    c = r < edge - 0.07 ? vec3(0.03, 0.015, 0.04) : r < edge ? vec3(1.0, 0.42, 0.10) : vec3(0.05, 0.04, 0.09);
+  }
   else {
     // A searchlight: brightest at the lamp, gone before its far end, with no hard edge anywhere.
     float out1 = vAt.x * 0.5 + 0.5;
     float across = 1.0 - abs(vAt.y);
     a = pow(1.0 - out1, 1.6) * across * across * (3.0 - 2.0 * across) * smoothstep(0.0, 0.04, out1);
   }
+  a *= soften();
   if (a <= 0.002) discard;
   a *= vColour.a;
   frag = vec4(c * a, a);

@@ -161,9 +161,11 @@ export function createRenderer(canvas, meshes, signCanvas) {
     gl.cullFace(gl.BACK);
   }
 
-  function drawSprites(viewProj, data, additive) {
+  function drawSprites(viewProj, data, additive, crash) {
     if (data.length === 0) return;
     gl.useProgram(programs.sprite.program);
+    gl.uniform4fv(programs.sprite.uniforms.uFloor, crash?.floor ?? NO_TINT);
+    gl.uniform4fv(programs.sprite.uniforms.uWall, crash?.wall ?? NO_TINT);
     gl.uniformMatrix4fv(programs.sprite.uniforms.uViewProj, false, viewProj);
     if (additive) gl.blendFunc(gl.ONE, gl.ONE);
     else gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
@@ -264,8 +266,8 @@ export function createRenderer(canvas, meshes, signCanvas) {
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
-    drawSprites(viewProj, world.smoke, false);
-    drawSprites(viewProj, world.glow, true);
+    drawSprites(viewProj, world.smoke, false, world.crash);
+    drawSprites(viewProj, world.glow, true, world.crash);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     finishFrame(world.hurt);

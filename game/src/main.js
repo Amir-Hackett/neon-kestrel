@@ -2,16 +2,16 @@
 // steps, and the frame is drawn from whatever is there.
 //
 // ?replay=<mission id> lets the demo pilot fly a sortie through this same loop. With it, &seed=N picks
-// the sortie, &mood=win|burner|hard|reckless how it is flown, &until=S holds the replay S seconds in (P goes
-// on), and &fast=1 runs it to its results sheet at once. ?screen=map|hangar opens that screen.
+// the sortie, &mood=win|burner|hard|reckless|street|water|idle|wait how it is flown, &until=S holds the replay S seconds in (P goes
+// on), &after=S holds it S seconds into a crash, and &fast=1 runs it to its results sheet at once. ?screen=map|hangar opens that screen.
 import { createFlightState } from './throttle-and-turn-discipline.js';
 import { MISSIONS, medalsEarned } from './missions-with-different-goals.js';
 import { createInstruments } from './instruments-that-look-flown.js';
 import { drawHud } from './lock-brackets-and-rival-panel.js';
-import { STEP, createSortie, stepSortie } from './one-sortie-from-launch-to-verdict.js';
+import { STEP, createSortie, mayLeaveTheWreck, stepSortie } from './one-sortie-from-launch-to-verdict.js';
+import { slowMotion, stepWreck } from './crashes-that-break-the-jet-apart.js';
 import { createControls } from './controls-that-answer-at-every-speed.js';
 import { createChaseCamera, mapCamera } from './camera-that-never-fights-the-pilot.js';
-import { demoPilot } from './demo-pilot-who-flies-the-replays.js';
 import { createRadio } from './radio-chatter-that-matters.js';
 import { buyUpgrade, isOpen, logSortie, openLogbook, UPGRADES } from './hangar-upgrades-between-missions.js';
 import { HOOK, TOTALS, createButtons, drawHangar, drawMap, drawPause, drawResults, drawTitle } from './title-map-hangar-and-results-screens.js';
@@ -21,6 +21,8 @@ import { createEffects } from './smoke-tracers-and-explosions.js';
 import { paintSignTexture } from './city-mesh-with-lit-windows.js';
 import { createSounds } from './engine-and-weapon-sounds.js';
 import { createMusic } from './music-that-tightens-in-combat.js';
+// Last on purpose: the game is everything above; this only flies the demos, replays and play-tests.
+import { demoPilot } from './demo-pilot-who-flies-the-replays.js';
 
 const LONGEST_FRAME = 0.1;
 const DEMO_MISSIONS = ['hotroof', 'tram', 'firstlight', 'duel'];
@@ -81,6 +83,8 @@ function finishSortie() {
 function stepFlightScreen() {
   const world = game.world;
   const hands = game.replay ? demoPilot(world, game.replay.mood) : controls.read(STEP);
+  if (game.skip) hands.skip = true;
+  game.skip = false;
   stepSortie(world, hands, STEP);
   effects.react(world.events, world);
   radio.hear(world.events, world);
@@ -92,8 +96,9 @@ function stepFlightScreen() {
   instruments.settle(world, STEP);
   game.view = camera.follow(world, STEP, effects.shake());
   if (world.outcome) finishSortie();
-  else if (game.replay?.until && world.time >= game.replay.until) {
+  else if ((game.replay?.until && world.time >= game.replay.until) || (game.replay?.after && world.phase === 'crashing' && world.phaseTime >= game.replay.after)) {
     game.replay.until = 0;
+    game.replay.after = 0;
     game.replay.held = true;
   }
 }
@@ -142,6 +147,10 @@ function answerKeys() {
         show('title');
         return;
       }
+      if (mayLeaveTheWreck(game.world)) {
+        game.skip = true;
+        continue;
+      }
       if (code === 'KeyP' && game.replay?.held) game.replay.held = false;
       else if (code === 'KeyP' || code === 'Escape') show('paused');
       continue;
@@ -156,6 +165,7 @@ function answerKeys() {
   for (const [x, y] of controls.takeClicks()) {
     if (game.screen === 'flight') {
       if (game.replay?.demo) show('title');
+      else if (mayLeaveTheWreck(game.world)) game.skip = true;
       continue;
     }
     act(ui.buttons.at(...toGlass(x, y)));
@@ -227,15 +237,17 @@ function frame(now) {
   const still = game.screen === 'paused' || game.replay?.held;
   if (!still) game.time += dt;
   if (game.screen === 'flight' && !still) {
-    game.behind += dt;
+    game.behind += dt * slowMotion(game.world);
     while (game.behind >= STEP && game.screen === 'flight' && !game.replay?.held) {
       stepFlightScreen();
       game.behind -= STEP;
     }
   }
   if (game.screen === 'results') {
-    // The sortie is over but its smoke is not: the wreck burns on behind the sheet.
-    effects.smoulder(game.world);
+    // The sortie is over but its smoke is not: the wreck settles and burns on behind the sheet.
+    stepWreck(game.world, dt);
+    effects.react(game.world.events, game.world);
+    game.world.events.length = 0;
     effects.step(game.world, dt);
     game.view = camera.results(game.world, game.time);
   }
@@ -252,9 +264,10 @@ function openFromAddress() {
   if (screen === 'map' || screen === 'hangar') show(screen);
   if (!replay) return;
   const until = Number(params.get('until')) || 0;
-  launch(replay, { seed: Number(params.get('seed')) || 1, mood: params.get('mood') ?? 'win', demo: params.get('banner') !== '0', until });
+  const after = Number(params.get('after')) || 0;
+  launch(replay, { seed: Number(params.get('seed')) || 1, mood: params.get('mood') ?? 'win', demo: params.get('banner') !== '0', until, after });
   // A held or fast replay runs the same steps back to back instead of waiting for the clock.
-  if (until || params.get('fast')) {
+  if (until || after || params.get('fast')) {
     while (game.screen === 'flight' && !game.replay.held) {
       stepFlightScreen();
       game.time += STEP;

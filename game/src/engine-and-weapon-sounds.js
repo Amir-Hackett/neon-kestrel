@@ -103,10 +103,22 @@ export function createSounds() {
       tone(110, 34, 0.7, 0.4, 'triangle');
     },
     bossDown: () => [0, 0.25, 0.55, 0.9].forEach((d) => burst(1.6, 800, 36, 0.8, 'lowpass', d)),
-    crash() {
-      burst(2, 1000, 34, 1);
-      tone(90, 26, 1.4, 0.5, 'triangle');
+    breakUp(e) {
+      burst(2.6, 1000, 30, 1);
+      tone(90, 24, 1.8, 0.55, 'triangle');
+      burst(1.2, 500, 60, 0.5, 'lowpass', 0.5);
+      if (e.where === 'tower') for (const d of [0.05, 0.2, 0.42, 0.7]) burst(0.5, 7000, 3200, 0.3, 'highpass', d);
+      if (e.where === 'street' || e.where === 'roof') burst(1.9, 2600, 500, 0.5, 'bandpass', 0.3);
+      if (e.where === 'water') burst(2.4, 1800, 240, 0.8, 'bandpass', 0.1);
     },
+    eject: () => burst(0.6, 600, 3800, 0.4, 'bandpass'),
+    splash: () => burst(1.1, 1500, 260, 0.3, 'bandpass'),
+    pieceHit() {
+      if (audio.currentTime < nextCannon) return;
+      nextCannon = audio.currentTime + 0.12;
+      burst(0.16, 3400, 500, 0.16, 'bandpass');
+    },
+    fuelOut: () => tone(260, 40, 2.2, 0.3, 'sawtooth'),
     jetHit() {
       burst(0.18, 2000, 200, 0.45);
       tone(320, 90, 0.16, 0.22);
@@ -126,7 +138,7 @@ export function createSounds() {
   };
 
   function react(events) {
-    if (audio) for (const e of events) EFFECTS[e.type]?.();
+    if (audio) for (const e of events) EFFECTS[e.type]?.(e);
   }
 
   /** Follow the jet: engine note, lock tone, missile warble. Pass null when nobody is flying. */
@@ -135,15 +147,21 @@ export function createSounds() {
     const t = audio.currentTime;
     const flying = world && (world.phase === 'flying' || world.phase === 'deck');
     const jet = world?.jet;
-    const power = flying ? (world.condition.fuelOut ? 0.04 : 0.25 + jet.throttle * 0.5 + (jet.burner ? 0.5 : 0)) : 0;
-    engine.gain.gain.setTargetAtTime(flying ? 0.10 + power * 0.22 : 0, t, 0.12);
+    const power = flying ? (world.condition.fuelOut ? 0 :0.25 + jet.throttle * 0.5 + (jet.burner ? 0.5 : 0)) : 0;
+    // Dry tanks leave only a breath of wind: the glide is the quietest thing in the game.
+    const dry = flying && world.condition.fuelOut;
+    engine.gain.gain.setTargetAtTime(dry ? 0.03 : flying ? 0.10 + power * 0.22 : 0, t, dry ? 0.7 : 0.12);
     if (!flying) return;
     engine.band.frequency.setTargetAtTime(220 + jet.speed * 4 + (jet.burner ? 700 : 0), t, 0.15);
     for (const o of engine.whine) o.frequency.setTargetAtTime(52 + power * 92, t, 0.2);
     if (t < nextTone || world.phase !== 'flying') return;
     const hunted = world.missiles.some((m) => !m.friendly && m.target === jet);
     const { target, share } = world.lock;
-    if (hunted) {
+    if (world.dive.pullUp) {
+      // The ground comes first: two rising whoops a second, over everything else.
+      tone(430, 1150, 0.3, 0.3, 'sawtooth');
+      nextTone = t + 0.42;
+    } else if (hunted) {
       tone(1250, 820, 0.11, 0.16);
       nextTone = t + 0.17;
     } else if (target && !target.tagOnly && share > 0.15) {

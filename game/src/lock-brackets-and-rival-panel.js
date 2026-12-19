@@ -329,6 +329,18 @@ function drawRival(g, w, rival, time, y) {
 function drawWarnings(g, w, world, time, desk, top) {
   const threat = incoming(world)[0];
   const flash = Math.floor(time * 7) % 2 === 0;
+  if (world.dive.pullUp) {
+    // Nothing on the glass matters more: the biggest words it has, between two red bars.
+    const y = top + 176;
+    g.fillStyle = 'rgba(80,0,14,0.72)';
+    g.fillRect(w / 2 - 250, y - 88, 500, 112);
+    g.fillStyle = flash ? LIT.red : '#ffffff';
+    g.fillRect(w / 2 - 250, y - 88, 500, 8);
+    g.fillRect(w / 2 - 250, y + 16, 500, 8);
+    desk.block(w / 2 - 250, y - 88, 500, 112);
+    inkText(g, 'PULL UP', w / 2, y, 96, flash ? '#ffffff' : LIT.red, 'center');
+    return;
+  }
   const notice = world.notice && world.time - world.notice.at < 2.2 ? world.notice : null;
   let line = null;
   if (threat) {
@@ -394,9 +406,10 @@ export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, d
     reserveTheGlass(desk, viewProj, w, world, top, radioLine);
     const numbers = drawLadder(g, viewProj, w, world.jet);
     drawWardBars(g, viewProj, w, world);
-    // In order of what matters: the target, what is about to kill you, then where to go.
+    // In order of what matters: what is about to kill you, the target, then where to go.
+    if (world.dive.pullUp) drawWarnings(g, w, world, time, desk, top);
     drawTargets(g, viewProj, w, world, desk);
-    drawWarnings(g, w, world, time, desk, top);
+    if (!world.dive.pullUp) drawWarnings(g, w, world, time, desk, top);
     drawMarkers(g, viewProj, w, world, desk);
     numberLadder(g, desk, numbers);
   }

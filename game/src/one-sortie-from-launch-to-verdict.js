@@ -1,19 +1,19 @@
 // One sortie: the single world object every rule reads and writes, stepped 60 times a second from the
 // catapult to a verdict. It knows nothing of screens or sound; it leaves events for them to collect.
-import { add, along, clamp, createRandom, distance, scale } from './vector-math.js';
-import { STRIP, hasCover } from './city-of-port-vesper.js';
-import { createFlightState, stepFlight, turnDiscipline } from './throttle-and-turn-discipline.js';
+import { add, clamp, createRandom, distance, scale } from './vector-math.js';
+import { GROUND, STRIP, hasCover, surfaceAt } from './city-of-port-vesper.js';
+import { createFlightState, heightToLevelOut, stepFlight, turnDiscipline } from './throttle-and-turn-discipline.js';
 import { burnFuel, createCondition, handlingLeft, isBingo, isServiced, landingWorth, refuelAndRepair, takeDamage } from './fuel-and-damage-decisions.js';
 import { catapult, findContact, judgeTouchdown, rollOut, scrapeAlong, whatCostIt } from './landings-and-crashes-that-read.js';
 import { createLoadout, skinDistance, stepWeapons } from './weapons-cannon-darts-net-flares.js';
 import { ENEMY_TYPES, startCountingPirates, stepPirates } from './pirates-and-their-minds.js';
 import { missionById } from './missions-with-different-goals.js';
+import { beginWreck, sinceImpact, stepWreck, wreckIsOver } from './crashes-that-break-the-jet-apart.js';
 
 export const STEP = 1 / 60;
 export const NO_UPGRADES = { tanks: 0, armour: 0, turbines: 0, darts: 0, nets: 0, flares: 0, computer: 0 };
-export const IDLE_CONTROLS = { pitch: 0, bank: 0, roll: 0, yaw: 0, throttle: 0, burner: false, brake: false, fire: false, dart: false, net: false, flare: false, gear: false, cycle: false, confirm: false };
+export const IDLE_CONTROLS = { pitch: 0, bank: 0, roll: 0, yaw: 0, throttle: 0, burner: false, brake: false, fire: false, dart: false, net: false, flare: false, gear: false, cycle: false, confirm: false, skip: false };
 
-const CRASH_SECONDS = 4.2;
 const EDGE = 4300;
 
 export function createSortie({ missionId, seed = 1, upgrades = NO_UPGRADES }) {
@@ -27,7 +27,7 @@ export function createSortie({ missionId, seed = 1, upgrades = NO_UPGRADES }) {
     lock: { target: null, share: 0, held: false, hidden: false },
     tally: { points: 0, kills: {}, captures: 0, shotsFired: 0, shotsHit: 0, dartsFired: 0, dartsHit: 0, netsFired: 0, scrapes: 0, refuels: 0, locksBroken: 0, shotsStopped: 0 },
     events: [], rival: null, mustLand: false, missionWon: false, wonAt: 0, decided: '', landing: null, crash: null, outcome: null,
-    phaseTime: 0, bingoCalled: false,
+    phaseTime: 0, bingoCalled: false, dive: { need: 0, pullUp: false },
   };
   Object.assign(world, worldVerbs(world));
   catapult(world.jet);
@@ -63,7 +63,7 @@ function worldVerbs(world) {
       if (world.phase !== 'flying') return;
       const dead = takeDamage(world.condition, amount, source);
       world.emit('jetHit', { pos: pos ?? world.jet.pos, amount, source });
-      if (dead) crashJet(world, `SHOT DOWN BY ${source}`);
+      if (dead) crashJet(world, `SHOT DOWN BY ${source}`, 'air');
     },
     hurtWard(ward, amount, pos) {
       const before = ward.hp;
@@ -111,18 +111,42 @@ function finish(world, won) {
   world.emit('over', { won });
 }
 
-function crashJet(world, contactReason) {
+/** The end of the jet. `where` is what it met: tower, street, water, roof, pirate, or air when shot down. */
+function crashJet(world, contactReason, where, box = null) {
   if (world.phase === 'crashing') return;
+  const { jet, condition } = world;
   world.phase = 'crashing';
   world.phaseTime = 0;
-  world.decided = whatCostIt(world.jet, world.condition, contactReason);
-  world.crash = { reason: world.decided, pos: [...world.jet.pos], fwd: [...world.jet.fwd], speed: world.jet.speed };
-  world.emit('crash', { pos: world.jet.pos, reason: world.decided });
+  world.decided = whatCostIt(jet, condition, contactReason);
+  world.crash = {
+    reason: world.decided, where, cause: condition.fuelOut ? 'fuel' : condition.hull <= 0 ? 'shot' : where,
+    pos: [...jet.pos], fwd: [...jet.fwd], speed: jet.speed, stalled: jet.stalled, neededToLevel: world.dive.need,
+  };
+  // Whatever the hull was a moment ago, it is scrap now.
+  condition.hull = 0;
+  world.emit('crash', { pos: jet.pos, reason: world.decided, cause: world.crash.cause });
+  beginWreck(world, where, box);
+}
+
+/** Watch the ground in a dive: how much height levelling out would take, and whether to shout yet. */
+function watchTheGround(world) {
+  const { jet, dive } = world;
+  const falling = -jet.velocity[1];
+  if (falling < 6) {
+    dive.need = 0;
+    dive.pullUp = false;
+    return;
+  }
+  const height = jet.pos[1] - surfaceAt(jet.pos[0] + jet.velocity[0], jet.pos[2] + jet.velocity[2]);
+  const need = heightToLevelOut(jet, handlingLeft(world.condition));
+  dive.need = Math.max(dive.need, need);
+  // Early enough to hear it, understand it and still make it: the need, a third again, and 1.7 s of fall.
+  dive.pullUp = falling > 14 && !jet.gearDown && height < need * 1.35 + falling * 1.7;
 }
 
 function touchDown(world) {
   const verdict = judgeTouchdown(world.jet);
-  if (!verdict.ok) return crashJet(world, verdict.reason);
+  if (!verdict.ok) return crashJet(world, verdict.reason, 'roof');
   world.landing = verdict;
   world.phase = 'deck';
   world.phaseTime = 0;
@@ -149,10 +173,11 @@ function flyJet(world, dt) {
   const out = Math.hypot(jet.pos[0], jet.pos[2]);
   if (out > EDGE) jet.pos = [jet.pos[0] * (EDGE / out), jet.pos[1], jet.pos[2] * (EDGE / out)];
 
+  watchTheGround(world);
   const contact = findContact(jet);
   if (!contact) return;
   if (contact.kind === 'touchdown') touchDown(world);
-  else if (contact.kind === 'crash') crashJet(world, contact.reason);
+  else if (contact.kind === 'crash') crashJet(world, contact.reason, contact.box ? 'tower' : surfaceAt(jet.pos[0], jet.pos[2]) === GROUND ? 'street' : 'water', contact.box);
   else {
     world.tally.scrapes += 1;
     world.hurtJet(scrapeAlong(jet, contact), `A SCRAPE ALONG ${contact.box.name}`, jet.pos);
@@ -163,7 +188,7 @@ function flyJet(world, dt) {
 function checkRamming(world) {
   for (const e of world.enemies) {
     if (e.hp <= 0 || e.type === 'dish' || skinDistance(e, world.jet.pos) > 4) continue;
-    if (e.armoured || e.halfLength) return crashJet(world, `FLEW INTO ${e.name}`);
+    if (e.armoured || e.halfLength) return crashJet(world, `FLEW INTO ${e.name}`, 'pirate');
     world.hurtJet(38, `RAMMING ${e.name}`, e.pos);
     world.hurtEnemy(e, 200, 'ram', e.pos);
   }
@@ -193,11 +218,13 @@ function stepDeck(world, dt) {
   }
 }
 
+/** Any key may leave a crash for the results, once the moment itself has been seen. */
+export const mayLeaveTheWreck = (world) => world.phase === 'crashing' && (sinceImpact(world) > 0.3 || world.phaseTime > 1);
+
 function stepCrash(world, dt) {
-  const jet = world.jet;
-  jet.speed *= 1 - 1.5 * dt;
-  world.crash.pos = along(world.crash.pos, jet.fwd, 0);
-  if (world.phaseTime > CRASH_SECONDS) finish(world, false);
+  world.jet.speed *= 1 - 1.5 * dt;
+  stepWreck(world, dt);
+  if (wreckIsOver(world) || (world.controls.skip && mayLeaveTheWreck(world))) finish(world, false);
 }
 
 /** Advance the sortie one fixed step with the given controls. */

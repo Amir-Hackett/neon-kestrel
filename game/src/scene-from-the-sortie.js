@@ -4,9 +4,10 @@ import { add, along, cross, mix, normalize, rotateAbout, scale } from './vector-
 import { fromLocal } from './vector-math.js';
 import { STRIP } from './city-of-port-vesper.js';
 import { approachRings, wantsToLand } from './one-sortie-from-launch-to-verdict.js';
-import { buildDart, buildFlames, buildKestrel, buildLandingGear, DART_RAILS } from './kestrel-built-from-panels.js';
+import { buildDart, buildFlames, buildKestrel, buildKestrelParts, buildLandingGear, DART_RAILS } from './kestrel-built-from-panels.js';
+import { PIECES } from './crashes-that-break-the-jet-apart.js';
 import { MODEL_MAKERS } from './pirate-machines-built-from-scrap.js';
-import { buildCityMesh } from './city-mesh-with-lit-windows.js';
+import { buildCityMesh, buildStreetFurniture } from './city-mesh-with-lit-windows.js';
 import { place } from './webgl-cel-renderer.js';
 
 /** How far each sortie's evening has gone: 0 is low sun, 1 is full night. */
@@ -22,7 +23,7 @@ const AMBER = [1, 0.62, 0.2, 1];
 const GREEN = [0.4, 1, 0.55, 1];
 
 export function buildAllModels() {
-  const models = { city: buildCityMesh(), kestrel: buildKestrel(), dart: buildDart(), gear: buildLandingGear(), flames: buildFlames() };
+  const models = { city: buildCityMesh(), kestrel: buildKestrel(), dart: buildDart(), gear: buildLandingGear(), flames: buildFlames(), ...buildKestrelParts(), ...buildStreetFurniture() };
   for (const [name, make] of Object.entries(MODEL_MAKERS)) models[name] = make();
   return models;
 }
@@ -43,6 +44,7 @@ export function placeKestrel(items, jet, { darts = 4, burning = true, time = 0, 
 /** Each gang machine wears its own colour outside the black ink, so it is known at any range. */
 const RIMS = { drone: [0.85, 1, 0.25, 1], glider: [1, 0.42, 0.16, 1], tug: [1, 0.72, 0.2, 1], flak: [1, 0.36, 0.2, 1], dish: [1, 0.3, 0.6, 1], shrike: [1, 0.22, 0.48, 1], blimp: [0.3, 1, 0.9, 1], engine: [1, 0.5, 0.15, 1], gun: [1, 0.3, 0.25, 1], vault: [0.8, 1, 0.25, 1] };
 const PIRATE_LIFT = 0.28;
+const SCORCHED = [0.05, 0.03, 0.06, 0.3];
 
 function placePirate(items, e, time) {
   const tint = e.hitFlash > 0 ? [1, 0.95, 0.7, e.hitFlash * (e.type === 'shrike' ? 0.16 : 0.4)] : null;
@@ -55,6 +57,14 @@ function placePirate(items, e, time) {
   }
 }
 
+/** The jet going down whole, then its nine scorched pieces, whatever it took with it, and the crew. */
+function placeWreck(items, wreck, time) {
+  if (wreck.whole) items.push(place('kestrel', wreck.whole.pos, wreck.whole.fwd, wreck.whole.up, 1, INK_NEAR, SCORCHED));
+  for (const p of wreck.pieces) items.push({ ...place(p.model, p.pos, p.fwd, p.up, 1, INK_NEAR, PIECES[p.model] ? SCORCHED : null), lift: 0.12 });
+  // Two parachutes: in this city the crew always walks away.
+  wreck.crew.forEach((c, i) => items.push({ ...place('chute', c.pos, normalize([Math.sin(time * 0.4 + i), 0, -1]), normalize([Math.sin(time * 1.3 + i * 2) * 0.14, 1, 0]), Math.max(0.25, c.open) * 1.15, INK_NEAR), lift: 0.2 }));
+}
+
 const WARD_MODELS = { tram: 'tram', medic: 'medic' };
 
 /** Every model in this frame of a sortie. */
@@ -64,13 +74,7 @@ export function sceneItems(world, time) {
   if (world.phase !== 'crashing' && !(world.phase === 'over' && world.crash)) {
     placeKestrel(items, jet, { darts: world.loadout.dart, burning: !world.condition.fuelOut, time });
   } else {
-    // The wreck lies nose-down where it stopped, scorched; its crew hang over it.
-    const { pos, fwd } = world.crash;
-    const nose = normalize([fwd[0], -0.32, fwd[2]]);
-    items.push(place('kestrel', add(pos, [0, 0.6, 0]), nose, normalize([0.34, 1, 0.16]), 1, INK_NEAR, [0.06, 0.04, 0.08, 0.35]));
-    // Two parachutes: in this city the crew always walks away.
-    const age = world.phaseTime;
-    for (const s of [-1, 1]) items.push(place('chute', add(world.crash.pos, [s * 13, 30 - Math.min(age, 4.2) * 2.4, s * 6]), normalize([Math.sin(time), 0, -1]), normalize([Math.sin(time * 1.3 + s) * 0.14, 1, 0]), 1, INK_NEAR));
+    placeWreck(items, world.wreck, time);
   }
   for (const e of world.enemies) if (e.hp > 0) placePirate(items, e, time);
   for (const w of world.wards) {
