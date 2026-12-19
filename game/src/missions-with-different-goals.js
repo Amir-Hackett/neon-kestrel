@@ -7,6 +7,7 @@ import { createPirate, steer } from './pirates-and-their-minds.js';
 import { AVENUE, createShrike } from './shrike-the-rival-ace.js';
 import { turnDiscipline } from './throttle-and-turn-discipline.js';
 import { fuelShare } from './fuel-and-damage-decisions.js';
+import { SKIES, medalsUnder } from './skies-that-change-the-fight.js';
 
 const living = (world, type) => world.enemies.filter((e) => e.type === type && e.hp > 0);
 
@@ -44,6 +45,8 @@ export const MISSIONS = [
     goal: 'Thread 8 neon rings, then land on the rooftop.', threats: 'Towers, the clock',
     coach: 'Wide avenue, tight clock. Ease off before each turn.',
     medals: [won, within(120), disciplined],
+    // Nobody shoots here, so the dark would change nothing.
+    unarmed: true, notUnder: ['night'],
     setup(world) {
       const course = [[560, 150, -1330, 270], [355, 120, -940, 180], [355, 92, -480, 180], [355, 84, 20, 180], [560, 70, 470, 90], [1130, 66, 480, 60], [1355, 52, 40, 0], [1355, 74, -560, 0]];
       world.rings = course.map(([x, y, z, h]) => ({ pos: [x, y, z], normal: headingVector(h), radius: 32, passed: false }));
@@ -65,6 +68,8 @@ export const MISSIONS = [
     goal: 'Down 8 tick drones before they drain two fuel depots.', threats: 'Tick drones in two waves',
     coach: 'They latch on and drink. Cannon first, save darts for the second wave.',
     medals: [won, { name: 'NOT A DROP SPILT', test: (w) => w.wards.every((d) => d.hp > 0) }, thrifty],
+    // Tick drones carry no guns: there is nobody to hide from in the dark.
+    notUnder: ['night'],
     setup(world) {
       world.wards = LANDMARKS.depots.map((p, i) => ward(`DEPOT ${i + 1}`, add(p, [0, 34, 0]), 100, 30, 'depot'));
       world.wave = 1;
@@ -232,7 +237,7 @@ export const MISSIONS = [
     coach: 'Read her panel. She says what she is about to do. Towers break her missiles.',
     medals: [won, unhurt, disciplined],
     setup(world) {
-      world.rival = createShrike([AVENUE.x, AVENUE.y + 4, -1010], [0, 0, 1], { hp: 2600, maxHp: 2600, flares: 6, move: 'lead', moveLeft: 14 });
+      world.rival = createShrike([AVENUE.x, AVENUE.y + 4, -1010], [0, 0, 1], { hp: 2300, maxHp: 2300, flares: 6, move: 'lead', moveLeft: 14 });
       world.enemies.push(world.rival);
       Object.assign(world.jet, { pos: [AVENUE.x, AVENUE.y + 12, -1270], fwd: [0, 0, 1], up: [0, 1, 0], speed: 124 });
       world.rings = [-620, -60, 560].map((z, i) => ({ pos: [AVENUE.x, AVENUE.y - i * 2, z], normal: headingVector(180), radius: 34, passed: false }));
@@ -312,7 +317,16 @@ export const MISSIONS = [
 ];
 
 export const missionById = (id) => MISSIONS.find((m) => m.id === id) ?? MISSIONS[0];
-export const MEDAL_COUNT = MISSIONS.reduce((n, m) => n + m.medals.length, 0);
 
-/** Which of a mission's three medals this sortie earned. */
-export const medalsEarned = (world) => world.mission.medals.map((m) => world.outcome?.won === true && m.test(world));
+/** The skies a mission can be flown under; a mission leaves out one that would change nothing in it. */
+export const skiesOver = (mission) => Object.keys(SKIES).filter((id) => !mission.notUnder?.includes(id));
+/** Every sortie there is: a mission under a sky. Each is flown to a win by the play-tests. */
+export const SORTIES = MISSIONS.flatMap((mission) => skiesOver(mission).map((sky) => ({ key: sortieKey(mission.id, sky), mission, sky })));
+/** Where a sortie's medals and best score are kept; at dusk that is simply the mission's id. */
+export function sortieKey(missionId, sky) {
+  return sky === 'clear' ? missionId : `${missionId}.${sky}`;
+}
+export const MEDAL_COUNT = SORTIES.reduce((n, s) => n + medalsUnder(s.mission, s.sky).length, 0);
+
+/** Which of this sortie's medals were earned. */
+export const medalsEarned = (world) => medalsUnder(world.mission, world.sky.id).map((m) => world.outcome?.won === true && m.test(world));

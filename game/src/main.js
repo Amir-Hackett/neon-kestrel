@@ -2,10 +2,10 @@
 // steps, and the frame is drawn from whatever is there.
 //
 // ?replay=<mission id> lets the demo pilot fly a sortie through this same loop. With it, &seed=N picks
-// the sortie, &mood=win|burner|hard|reckless|street|water|idle|wait how it is flown, &until=S holds the replay S seconds in (P goes
+// the sortie, &sky=clear|night|storm|fog its sky, &mood=win|burner|ditch|hard|reckless|street|water|idle|wait how it is flown, &until=S holds the replay S seconds in (P goes
 // on), &after=S holds it S seconds into a crash, and &fast=1 runs it to its results sheet at once. ?screen=map|hangar opens that screen.
 import { createFlightState } from './throttle-and-turn-discipline.js';
-import { MISSIONS, medalsEarned } from './missions-with-different-goals.js';
+import { MISSIONS, medalsEarned, skiesOver } from './missions-with-different-goals.js';
 import { createInstruments } from './instruments-that-look-flown.js';
 import { drawHud } from './lock-brackets-and-rival-panel.js';
 import { STEP, createSortie, mayLeaveTheWreck, stepSortie } from './one-sortie-from-launch-to-verdict.js';
@@ -15,7 +15,7 @@ import { createChaseCamera, mapCamera } from './camera-that-never-fights-the-pil
 import { createRadio } from './radio-chatter-that-matters.js';
 import { buyUpgrade, isOpen, logSortie, openLogbook, UPGRADES } from './hangar-upgrades-between-missions.js';
 import { HOOK, TOTALS, createButtons, drawHangar, drawMap, drawPause, drawResults, drawTitle } from './title-map-hangar-and-results-screens.js';
-import { buildAllModels, hangarView, hourOf, placeKestrel, sceneItems, showpiece, sunAt } from './scene-from-the-sortie.js';
+import { airOf, buildAllModels, hangarView, placeKestrel, sceneItems, showpiece, sunAt } from './scene-from-the-sortie.js';
 import { createRenderer } from './webgl-cel-renderer.js';
 import { createEffects } from './smoke-tracers-and-explosions.js';
 import { paintSignTexture } from './city-mesh-with-lit-windows.js';
@@ -25,7 +25,7 @@ import { createMusic } from './music-that-tightens-in-combat.js';
 import { demoPilot } from './demo-pilot-who-flies-the-replays.js';
 
 const LONGEST_FRAME = 0.1;
-const DEMO_MISSIONS = ['hotroof', 'tram', 'firstlight', 'duel'];
+const DEMOS = [['duel', 'clear'], ['tram', 'storm'], ['hotroof', 'clear'], ['duel', 'night'], ['firstlight', 'fog']];
 
 const params = new URLSearchParams(window.location.search);
 const glass = document.getElementById('hud');
@@ -42,7 +42,7 @@ const music = createMusic(sounds);
 const book = openLogbook();
 const ui = { buttons: createButtons(), pointer: [0, 0] };
 
-const game = { screen: 'title', selected: 0, upgrade: 0, world: null, replay: null, pay: 0, time: 0, behind: 0, demos: 0, view: null };
+const game = { screen: 'title', selected: 0, sky: 'clear', upgrade: 0, world: null, replay: null, pay: 0, time: 0, behind: 0, demos: 0, view: null };
 
 function announce(text) {
   status.textContent = text;
@@ -55,8 +55,8 @@ function show(screen) {
   else announce(`${screen} screen.`);
 }
 
-function launch(missionId, replay = null) {
-  game.world = createSortie({ missionId, seed: replay?.seed ?? Math.floor(Math.random() * 1e6), upgrades: replay ? undefined : book.upgrades });
+function launch(missionId, sky, replay = null) {
+  game.world = createSortie({ missionId, sky, seed: replay?.seed ?? Math.floor(Math.random() * 1e6), upgrades: replay ? undefined : book.upgrades });
   game.replay = replay;
   game.behind = 0;
   effects.clear();
@@ -69,7 +69,7 @@ function launch(missionId, replay = null) {
 
 function watchDemo() {
   game.demos += 1;
-  launch(DEMO_MISSIONS[(game.demos - 1) % DEMO_MISSIONS.length], { seed: 1, mood: 'win', demo: true });
+  launch(...DEMOS[(game.demos - 1) % DEMOS.length], { seed: 1, mood: 'win', demo: true });
 }
 
 function finishSortie() {
@@ -104,7 +104,16 @@ function stepFlightScreen() {
 }
 
 const choose = (by) => {
-  game.selected = (game.selected + by + MISSIONS.length) % MISSIONS.length;
+  pickMission((game.selected + by + MISSIONS.length) % MISSIONS.length);
+};
+/** A new mission keeps the sky that was chosen, if it can be flown under it. */
+function pickMission(index) {
+  game.selected = index;
+  if (!skiesOver(MISSIONS[index]).includes(game.sky)) game.sky = 'clear';
+}
+const chooseSky = (by) => {
+  const list = skiesOver(MISSIONS[game.selected]);
+  game.sky = list[(list.indexOf(game.sky) + by + list.length) % list.length];
 };
 
 const ACTIONS = {
@@ -113,18 +122,19 @@ const ACTIONS = {
   hangar: () => show('hangar'),
   demo: watchDemo,
   resume: () => show('flight'),
-  launch: () => isOpen(book, game.selected) && launch(MISSIONS[game.selected].id),
-  retry: () => launch(game.world.mission.id, game.replay && { ...game.replay, held: false }),
+  launch: () => isOpen(book, game.selected) && launch(MISSIONS[game.selected].id, game.sky),
+  retry: () => launch(game.world.mission.id, game.world.sky.id, game.replay && { ...game.replay, held: false }),
 };
 function act(action) {
   if (!action) return;
   const [name, index] = action.split(':');
   if (name === 'pick') {
     const again = game.screen === 'map' && game.selected === Number(index);
-    game.selected = Number(index);
+    pickMission(Number(index));
     if (again) ACTIONS.launch();
     else show('map');
-  } else if (name === 'buy') buyUpgrade(book, UPGRADES[Number(index)]);
+  } else if (name === 'sky') game.sky = index;
+  else if (name === 'buy') buyUpgrade(book, UPGRADES[Number(index)]);
   else ACTIONS[name]?.();
 }
 
@@ -155,8 +165,10 @@ function answerKeys() {
       else if (code === 'KeyP' || code === 'Escape') show('paused');
       continue;
     }
-    if (game.screen === 'map' && (code === 'ArrowRight' || code === 'ArrowDown')) choose(1);
-    else if (game.screen === 'map' && (code === 'ArrowLeft' || code === 'ArrowUp')) choose(-1);
+    if (game.screen === 'map' && code === 'ArrowRight') choose(1);
+    else if (game.screen === 'map' && code === 'ArrowLeft') choose(-1);
+    else if (game.screen === 'map' && code === 'ArrowDown') chooseSky(1);
+    else if (game.screen === 'map' && code === 'ArrowUp') chooseSky(-1);
     else if (game.screen === 'hangar' && code === 'ArrowDown') game.upgrade = (game.upgrade + 1) % UPGRADES.length;
     else if (game.screen === 'hangar' && code === 'ArrowUp') game.upgrade = (game.upgrade + UPGRADES.length - 1) % UPGRADES.length;
     else if (game.screen === 'hangar' && code === 'Enter') buyUpgrade(book, UPGRADES[game.upgrade]);
@@ -178,9 +190,9 @@ const toGlass = (x, y) => [(x * 800) / window.innerHeight, (y * 800) / window.in
 function composeScene() {
   const t = game.time;
   if (game.screen === 'flight' || game.screen === 'paused' || game.screen === 'results') {
-    const night = hourOf(game.world.mission.id);
-    const bits = effects.collect(game.world, game.view, t, night);
-    return { view: game.view, time: t, night, sun: sunAt(night), items: sceneItems(game.world, t), hurt: effects.hurt(), ...bits };
+    const air = airOf(game.world);
+    const bits = effects.collect(game.world, game.view, t, air.night);
+    return { view: game.view, time: t, ...air, sun: sunAt(air.night), items: sceneItems(game.world, t), hurt: effects.hurt(), ...bits };
   }
   if (game.screen === 'hangar') {
     const { view, jet } = hangarView(t);
@@ -218,7 +230,7 @@ function paint() {
   ui.buttons.clear();
   ui.pointer = toGlass(...controls.pointer());
   if (game.screen === 'title') drawTitle(g, w, viewProj, book, ui, game.time);
-  else if (game.screen === 'map') drawMap(g, w, viewProj, book, ui, game.selected);
+  else if (game.screen === 'map') drawMap(g, w, viewProj, book, ui, game.selected, game.sky);
   else if (game.screen === 'hangar') drawHangar(g, w, book, ui, game.upgrade);
   else if (game.screen === 'results') drawResults(g, w, game.world, ui, game.pay);
   else {
@@ -262,10 +274,11 @@ function openFromAddress() {
   const replay = params.get('replay');
   const screen = params.get('screen');
   if (screen === 'map' || screen === 'hangar') show(screen);
+  if (screen === 'map' && params.get('sky')) game.sky = params.get('sky');
   if (!replay) return;
   const until = Number(params.get('until')) || 0;
   const after = Number(params.get('after')) || 0;
-  launch(replay, { seed: Number(params.get('seed')) || 1, mood: params.get('mood') ?? 'win', demo: params.get('banner') !== '0', until, after });
+  launch(replay, params.get('sky') ?? 'clear', { seed: Number(params.get('seed')) || 1, mood: params.get('mood') ?? 'win', demo: params.get('banner') !== '0', until, after });
   // A held or fast replay runs the same steps back to back instead of waiting for the clock.
   if (until || after || params.get('fast')) {
     while (game.screen === 'flight' && !game.replay.held) {
@@ -294,4 +307,4 @@ if (renderer) {
 }
 
 /** For play-tests: read the state, never write it. */
-window.neonKestrel = { state: () => ({ screen: game.screen, held: game.replay?.held === true, time: game.world?.time ?? 0, phase: game.world?.phase, outcome: game.world?.outcome ?? null, speed: game.world?.jet.speed, music: music.state() }), parked: () => createFlightState([0, 0, 0], [0, 0, -1], 0) };
+window.neonKestrel = { state: () => ({ screen: game.screen, sky: game.screen === 'map' ? game.sky : game.world?.sky.id, held: game.replay?.held === true, time: game.world?.time ?? 0, phase: game.world?.phase, outcome: game.world?.outcome ?? null, speed: game.world?.jet.speed, music: music.state() }), parked: () => createFlightState([0, 0, 0], [0, 0, -1], 0) };

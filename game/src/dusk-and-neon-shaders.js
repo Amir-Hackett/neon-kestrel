@@ -12,6 +12,8 @@ uniform vec3 uSun;
 uniform float uNight;
 uniform float uTime;
 uniform float uHaze;
+uniform vec4 uVeil;
+uniform float uFlash;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -22,7 +24,8 @@ vec3 horizonColour(vec3 d) {
   float toSun = max(dot(normalize(d.xz + 1e-5), normalize(uSun.xz)), 0.0);
   vec3 away = mix(vec3(0.36, 0.20, 0.44), vec3(0.11, 0.09, 0.25), uNight);
   vec3 near = mix(vec3(1.0, 0.50, 0.24), vec3(0.52, 0.18, 0.40), uNight);
-  return mix(away, near, pow(toSun, 2.2));
+  // Fog and storm draw one veil over the whole horizon; lightning lights it from inside.
+  return mix(mix(away, near, pow(toSun, 2.2)), uVeil.rgb, uVeil.a) + uFlash * vec3(0.42, 0.44, 0.62);
 }
 vec3 addFog(vec3 c, vec3 p, float most) {
   vec3 d = p - uEye;
@@ -75,6 +78,7 @@ flat in int vMaterial;
 uniform float uInk;
 uniform vec4 uRim;
 uniform float uLift;
+uniform float uHide;
 uniform vec4 uTint;
 uniform vec3 uKey;
 uniform sampler2D uSigns;
@@ -88,7 +92,8 @@ vec3 bands(vec3 c, vec3 n) {
   vec3 shade = l > 0.62 ? lit : l > 0.10 ? mid : low;
   vec3 view = normalize(uEye - vWorld);
   float rim = step(0.80, 1.0 - max(dot(n, view), 0.0)) * step(0.30, dot(n, uSun));
-  return c * shade + rim * mix(vec3(0.42, 0.20, 0.08), vec3(0.18, 0.08, 0.24), uNight);
+  shade += uFlash * vec3(0.5, 0.52, 0.7) * step(0.0, n.y + 0.3);
+  return c * shade + rim * (1.0 - uVeil.a) * mix(vec3(0.42, 0.20, 0.08), vec3(0.18, 0.08, 0.24), uNight);
 }
 
 vec4 windowWall(vec3 n) {
@@ -146,8 +151,8 @@ vec4 roadway() {
 }
 
 void main() {
-  if (uInk > 0.0 && uRim.a > 0.0) { frag = vec4(addFog(uRim.rgb, vWorld, 0.15), 0.35); return; }
-  if (uInk > 0.0) { frag = vec4(addFog(vec3(0.035, 0.025, 0.07), vWorld, uLift > 0.0 ? 0.1 : 0.5), 0.0); return; }
+  if (uInk > 0.0 && uRim.a > 0.0) { frag = vec4(addFog(uRim.rgb, vWorld, max(0.15, uHide)), 0.35 * (1.0 - uHide)); return; }
+  if (uInk > 0.0) { frag = vec4(addFog(vec3(0.035, 0.025, 0.07), vWorld, uLift > 0.0 ? max(0.1, uHide) : max(0.5, uHide)), 0.0); return; }
   vec3 n = normalize(vNormal);
   vec4 c = vec4(vColour, 0.0);
   if (vMaterial == 0) c.rgb = bands(vColour, n);
@@ -169,10 +174,10 @@ void main() {
   else { c.rgb = bands(vColour, n) + step(0.9, dot(reflect(-uKey, n), normalize(uEye - vWorld))) * 0.5; }
   c.rgb = mix(c.rgb, uTint.rgb, uTint.a);
   c.a = max(c.a, uTint.a * 0.4);
-  // Pirates are lit a little from within and never sink into the haze: they have to be found.
+  // Pirates are lit a little from within and sink into the air only as far as this sky hides them.
   c.rgb *= 1.0 + uLift;
-  c.rgb = addFog(c.rgb, vWorld, uLift > 0.0 ? 0.22 : 0.94);
-  c.a *= exp(-length(vWorld - uEye) / 5200.0);
+  c.rgb = addFog(c.rgb, vWorld, uLift > 0.0 ? max(0.22, uHide) : 0.94);
+  c.a *= exp(-length(vWorld - uEye) * max(uHaze, 1.0) / 5200.0);
   frag = c;
 }`;
 
@@ -195,15 +200,18 @@ void main() {
   vec3 low = horizonColour(d);
   vec3 mid = mix(vec3(0.47, 0.20, 0.47), vec3(0.13, 0.08, 0.30), uNight);
   vec3 high = mix(vec3(0.10, 0.09, 0.29), vec3(0.025, 0.025, 0.10), uNight);
+  mid = mix(mid, uVeil.rgb * 0.8, uVeil.a) + uFlash * 0.30;
+  high = mix(high, uVeil.rgb * 0.45, uVeil.a * 0.9) + uFlash * 0.18;
   vec3 c = mix(low, mid, smoothstep(0.0, 0.26, h));
   c = mix(c, high, smoothstep(0.16, 0.72, h));
   float glow = 0.0;
   // The sun: a flat disc with slats of cloud across its foot.
   float a = acos(clamp(dot(d, uSun), -1.0, 1.0));
-  float halo = exp(-a * 5.0) * (1.0 - uNight * 0.7);
+  float clear = 1.0 - smoothstep(0.1, 0.7, uVeil.a);
+  float halo = exp(-a * 5.0) * (1.0 - uNight * 0.7) * clear;
   c += vec3(0.80, 0.34, 0.10) * halo * 0.7;
   float slat = step(0.34, fract((d.y - uSun.y) * 62.0 + 0.2)) + step(0.012, d.y - uSun.y);
-  float disc = smoothstep(0.088, 0.084, a) * min(slat, 1.0);
+  float disc = smoothstep(0.088, 0.084, a) * min(slat, 1.0) * clear;
   c = mix(c, mix(vec3(1.0, 0.86, 0.52), vec3(1.0, 0.50, 0.50), uNight), disc);
   glow += disc * 0.55;
   // Long streaked cloud, cut into flat steps, lit from below on the sun's side.
@@ -214,11 +222,12 @@ void main() {
     float band = floor(smoothstep(0.50, 0.78, n) * 4.0) / 4.0;
     float toSun = max(dot(d, uSun), 0.0);
     vec3 cloud = mix(mix(vec3(0.45, 0.22, 0.46), vec3(0.16, 0.11, 0.30), uNight), mix(vec3(1.0, 0.58, 0.36), vec3(0.62, 0.25, 0.46), uNight), pow(toSun, 3.0) * 0.9 + 0.08);
+    cloud = mix(cloud, uVeil.rgb * 1.5 + uFlash * 0.5, uVeil.a);
     c = mix(c, cloud, band * 0.72 * smoothstep(0.015, 0.12, d.y) * (1.0 - disc * 0.6));
   }
   vec2 cell = floor(vec2(atan(d.z, d.x) * 130.0, d.y * 150.0));
   vec2 in2 = fract(vec2(atan(d.z, d.x) * 130.0, d.y * 150.0)) - 0.5;
-  float star = step(0.986, hash(cell)) * smoothstep(0.22, 0.05, length(in2)) * smoothstep(0.22, 0.6, h) * mix(0.5, 1.0, uNight);
+  float star = step(0.986, hash(cell)) * smoothstep(0.22, 0.05, length(in2)) * smoothstep(0.22, 0.6, h) * mix(0.5, 1.0, uNight) * clear;
   c += star * vec3(0.9, 0.92, 1.0);
   glow += star * 0.4;
   frag = vec4(c, glow);
@@ -247,7 +256,7 @@ void main() {
   float graze = pow(1.0 - max(-d.y, 0.0), 4.0);
   vec3 c = mix(deep, horizonColour(d) * 0.92, graze);
   float lane = pow(max(dot(normalize(d.xz), normalize(uSun.xz)), 0.0), 60.0);
-  float spark = step(0.60, chop) * lane * (1.0 - uNight * 0.6);
+  float spark = step(0.60, chop) * lane * (1.0 - uNight * 0.6) * (1.0 - uVeil.a);
   c += vec3(1.0, 0.62, 0.30) * spark * 0.75;
   c += step(0.72, chop) * 0.045;
   float cover = mix(0.46, 0.95, smoothstep(900.0, 4200.0, far));

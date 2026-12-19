@@ -5,6 +5,7 @@ import { firstBlock, solidAt } from './city-of-port-vesper.js';
 import { stepFlight } from './throttle-and-turn-discipline.js';
 import { handlingLeft, previewDecision } from './fuel-and-damage-decisions.js';
 import { LOCK, flyMissile, incoming, previewShot, velocityOf } from './weapons-cannon-darts-net-flares.js';
+import { towersHide } from './skies-that-change-the-fight.js';
 import { approachAdvice } from './landings-and-crashes-that-read.js';
 import { wantsToLand } from './one-sortie-from-launch-to-verdict.js';
 
@@ -23,6 +24,7 @@ function* flyOn(world, controls, seconds) {
   const tune = { handling: handlingLeft(condition), powered: !condition.fuelOut, thrust: 1 };
   for (let t = STEP; t < seconds; t += STEP) {
     stepFlight(ghost, controls, STEP, tune);
+    ghost.pos = along(ghost.pos, world.sky.gust, STEP);
     yield [t, ghost];
   }
 }
@@ -56,7 +58,7 @@ function foreseeMissile(world, missile) {
     flyMissile(m, blind ? null : ghost, STEP);
     if (distance(m.pos, ghost.pos) < 9) return { end: 'hit', t };
     if (firstBlock(from, m.pos)?.box) return { end: 'tower', t };
-    if (!blind && firstBlock(m.pos, ghost.pos)?.box) blind = true;
+    if (!blind && towersHide(world) && firstBlock(m.pos, ghost.pos)?.box) blind = true;
     if (solidAt(ghost.pos, 4)) return { end: 'wall', t };
   }
   return { end: 'wide', t: 0 };
@@ -93,7 +95,8 @@ function hunted(world) {
   if (!hunter) return rows;
   const { missile, from } = hunter;
   const who = from.name === 'SHRIKE' && !missile ? 'HER' : 'IT';
-  const side = bestBreak(world, from);
+  // Lit up by a searchlight, a tower shakes off no missile: do not promise that one will.
+  const side = !missile || towersHide(world) ? bestBreak(world, from) : null;
   if (side) rows.push([`BREAK ${side}: TOWER BLOCKS ${who}`, 'good']);
   if (!missile) return rows;
   const far = distance(missile.pos, jet.pos);

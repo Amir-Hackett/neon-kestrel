@@ -1,6 +1,7 @@
 // The hangar: credits earned in the air buy seven upgrades, two levels each. Progress, medals and best
 // scores are kept in this browser; with storage off the game plays the same and forgets.
-import { MISSIONS } from './missions-with-different-goals.js';
+import { MISSIONS, SORTIES, sortieKey } from './missions-with-different-goals.js';
+import { medalsUnder } from './skies-that-change-the-fight.js';
 import { NO_UPGRADES } from './one-sortie-from-launch-to-verdict.js';
 
 export const UPGRADES = [
@@ -23,9 +24,9 @@ export function openLogbook() {
     if (kept && typeof kept === 'object') {
       book.credits = Number(kept.credits) || 0;
       for (const u of UPGRADES) book.upgrades[u.id] = Math.min(MOST_LEVELS, Math.max(0, Math.floor(Number(kept.upgrades?.[u.id]) || 0)));
-      for (const m of MISSIONS) {
-        book.best[m.id] = Number(kept.best?.[m.id]) || 0;
-        book.medals[m.id] = m.medals.map((_, i) => kept.medals?.[m.id]?.[i] === true);
+      for (const { key, mission, sky } of SORTIES) {
+        book.best[key] = Number(kept.best?.[key]) || 0;
+        book.medals[key] = medalsUnder(mission, sky).map((_, i) => kept.medals?.[key]?.[i] === true);
       }
       book.wins = MISSIONS.map((m) => m.id).filter((id) => kept.wins?.includes?.(id));
     }
@@ -61,11 +62,12 @@ export const isOpen = (book, index) => index < FREE_AT_FIRST + book.wins.length 
 export function logSortie(book, world, medals) {
   const { outcome, mission } = world;
   const pay = outcome.won ? Math.round(outcome.score / 10) : Math.round(outcome.score / 30);
+  const key = sortieKey(mission.id, world.sky.id);
   book.credits += pay;
   if (outcome.won) {
     if (!book.wins.includes(mission.id)) book.wins.push(mission.id);
-    book.best[mission.id] = Math.max(book.best[mission.id] ?? 0, outcome.score);
-    book.medals[mission.id] = medals.map((m, i) => m || book.medals[mission.id]?.[i] === true);
+    book.best[key] = Math.max(book.best[key] ?? 0, outcome.score);
+    book.medals[key] = medals.map((m, i) => m || book.medals[key]?.[i] === true);
   }
   saveLogbook(book);
   return pay;

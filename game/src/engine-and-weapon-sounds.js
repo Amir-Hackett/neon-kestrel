@@ -113,6 +113,12 @@ export function createSounds() {
     },
     eject: () => burst(0.6, 600, 3800, 0.4, 'bandpass'),
     enemyRocket: () => burst(0.5, 1400, 300, 0.4, 'bandpass'),
+    lightning() {
+      burst(0.25, 6000, 900, 0.5, 'highpass', 0.15);
+      burst(3.2, 420, 30, 0.8, 'lowpass', 0.3);
+    },
+    gust: () => burst(2.6, 300, 1300, 0.4, 'bandpass', 0.7),
+    lit: () => tone(880, 620, 0.35, 0.16, 'square'),
     nearMiss: () => burst(0.45, 4200, 260, 0.6, 'bandpass'),
     splash: () => burst(1.1, 1500, 260, 0.3, 'bandpass'),
     pieceHit() {

@@ -5,6 +5,7 @@ import { STRIP } from './city-of-port-vesper.js';
 import { nextMoves } from './next-moves-in-plain-words.js';
 import { WEAPONS, incoming, leadPoint } from './weapons-cannon-darts-net-flares.js';
 import { shrikeIntent } from './shrike-the-rival-ace.js';
+import { fogHides, skyNews } from './skies-that-change-the-fight.js';
 import { approachRings, coverNow, timeLeft, wantsToLand } from './one-sortie-from-launch-to-verdict.js';
 import { CAST, drawPortrait } from './crew-portraits-in-ink.js';
 import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
@@ -119,7 +120,7 @@ const distanceText = (metres) => (metres >= 1000 ? `${(metres / 1000).toFixed(1)
 function drawTargets(g, viewProj, w, world, desk) {
   const { jet, lock } = world;
   for (const e of world.enemies) {
-    if (!e.lockable || e === lock.target) continue;
+    if (!e.lockable || e === lock.target || fogHides(world, e.pos)) continue;
     const p = project(viewProj, e.pos, w);
     if (!p || p.far > 2200 || p.x < 0 || p.x > w || p.y < 60 || p.y > 620) continue;
     const small = clamp(5200 / p.far, 9, 30);
@@ -127,7 +128,7 @@ function drawTargets(g, viewProj, w, world, desk) {
     desk.blockRound(p.x, p.y, small + 4);
   }
   const t = lock.target;
-  if (!t) return;
+  if (!t || fogHides(world, t.pos)) return;
   const p = project(viewProj, t.pos, w);
   const inView = p && p.x > 30 && p.x < w - 30 && p.y > 70 && p.y < 640;
   if (!inView) return drawEdgeArrow(g, w, jet, t.pos, LIT.red);
@@ -223,7 +224,7 @@ function drawMarkers(g, viewProj, w, world, desk) {
     return;
   }
   const goal = world.mission.marker?.(world);
-  if (!goal || (world.lock.target && world.lock.target.pos === goal)) return;
+  if (!goal || fogHides(world, goal) || (world.lock.target && world.lock.target.pos === goal)) return;
   const p = project(viewProj, goal, w);
   if (!p || p.x < 40 || p.x > w - 40 || p.y < 60 || p.y > 640) return void drawEdgeArrow(g, w, jet, goal, LIT.teal);
   const ring = world.rings.some((r) => r.pos === goal);
@@ -268,15 +269,14 @@ const TONES = { fire: LIT.red, good: LIT.green, bad: '#ff9a8a', wait: LIT.amber 
 const MOVES_PANEL = { x: 14, down: 272, w: 318, row: 33 };
 
 /** What the next action leads to, before it is taken: one small panel at the left, clear of the jet. */
-function drawNextMoves(g, world, top) {
+function drawNextMoves(g, world, y) {
   if (world.tick - (world.hintsAt ?? -99) >= 8 || world.tick < (world.hintsAt ?? 0)) {
     world.hints = nextMoves(world);
     world.hintsAt = world.tick;
   }
   const rows = world.hints;
   if (!rows.length) return;
-  const { x, down, w, row } = MOVES_PANEL;
-  const y = top + down;
+  const { x, w, row } = MOVES_PANEL;
   panel(g, x, y, w, rows.length * row + 14, TONES[rows[0][1]]);
   rows.forEach(([text, tone], i) => {
     g.font = `25px ${TYPE.head}`;
@@ -367,7 +367,13 @@ function drawObjective(g, world, y) {
   // The goal on one line, how it stands on the next.
   const [goal, ...state] = text.split(', ');
   const lines = [...wrapText(g, goal, 310, 27, TYPE.head).map((t) => [t, 27, won ? LIT.green : '#ffffff']), ...state.map((t) => [t, 23, LIT.cream])];
+  const news = world.phase === 'flying' && skyNews(world);
+  if (news) {
+    g.font = `23px ${TYPE.head}`;
+    lines.push([news[0], Math.min(23, (23 * 318) / g.measureText(news[0]).width), TONES[news[1]]]);
+  }
   lines.forEach(([t, size, colour], i) => inkText(g, t, 18, y + 30 + i * 29, size, colour));
+  return y + 30 + lines.length * 29;
 }
 
 /** The demo sortie's banner: the game's twist and its totals, over the live replay. */
@@ -422,8 +428,8 @@ export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, d
   if (world.phase !== 'crashing' && world.phase !== 'over') {
     instruments.draw(g, w, world);
     instruments.drawHeading(g, w / 2, top, world.jet);
-    drawObjective(g, world, top + 152);
-    drawNextMoves(g, world, top);
+    const below = drawObjective(g, world, top + 152);
+    drawNextMoves(g, world, Math.max(top + MOVES_PANEL.down, below));
     drawAmmo(g, w, world, !demo);
   }
   if (world.phase === 'deck') {

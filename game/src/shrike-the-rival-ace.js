@@ -2,6 +2,7 @@
 // it: her intent line and her last moves are on the pilot's screen, so beating her is reading her.
 import { add, along, clamp, cross, distance, dot, flatDistance, normalize, rotateAbout, scale, smooth, sub } from './vector-math.js';
 import { createPirate, hasShotAt, stayClear, steer, ENEMY_TYPES } from './pirates-and-their-minds.js';
+import { pirateSight } from './skies-that-change-the-fight.js';
 import { fireRocket, launchMissile, leadPoint, releaseFlares } from './weapons-cannon-darts-net-flares.js';
 
 /** Each move: how long it lasts, how fast it flies and the words on the rival panel. */
@@ -147,7 +148,7 @@ function shrikeGuns(e, world, dt) {
   e.wait -= dt;
   const prey = e.move === 'dive' && e.prize ? e.prize : world.jet;
   const far = distance(prey.pos, e.pos);
-  if (e.wait > 0 || far > 620 || world.phase !== 'flying') return;
+  if (e.wait > 0 || far > 620 * (prey === world.jet ? pirateSight(world) : 1) || world.phase !== 'flying') return;
   const aim = normalize(sub(leadPoint(e.pos, prey, 420), e.pos));
   if (dot(aim, e.fwd) < 0.972 || !hasShotAt(e, prey, 0.9)) return;
   e.burst += 1;

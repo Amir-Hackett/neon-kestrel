@@ -3,6 +3,7 @@
 import { add, along, blend, clamp, distance, distanceToSegment, dot, ease, length, normalize, scale, sub } from './vector-math.js';
 import { firstBlock } from './city-of-port-vesper.js';
 import { rightOf } from './throttle-and-turn-discipline.js';
+import { lockPace, lockReach, towersHide } from './skies-that-change-the-fight.js';
 
 export const WEAPONS = {
   cannon: { name: 'NOSE CANNON', rounds: 480, perSecond: 15, speed: 640, damage: 7, life: 1.15 },
@@ -10,7 +11,7 @@ export const WEAPONS = {
   net: { name: 'NET LAUNCHER', rounds: 4, speed: 250, life: 1.9, reach: 12 },
   flare: { name: 'FLARES', rounds: 6, life: 2.6 },
 };
-export const LOCK = { range: 1500, cone: 0.36, seconds: 1.25, fireFrom: 0.4, beatsFlares: 0.85 };
+export const LOCK = { seen: 2250, cone: 0.36, seconds: 1.25, fireFrom: 0.4, beatsFlares: 0.85 };
 
 export function createLoadout(upgrades) {
   return {
@@ -51,7 +52,7 @@ function bestTarget(world) {
     if (!e.lockable || e.hp <= 0) continue;
     const far = distance(e.pos, world.jet.pos);
     const cost = offNose(world.jet, e) * 900 + far * 0.5 - (e === world.lock.target ? 160 : 0);
-    if (far < LOCK.range * 1.5 && cost < bestCost) {
+    if (far < LOCK.seen && cost < bestCost) {
       best = e;
       bestCost = cost;
     }
@@ -85,14 +86,14 @@ function stepLock(world, dt) {
   const far = distance(lock.target.pos, world.jet.pos);
   const off = offNose(world.jet, lock.target);
   lock.hidden = world.tick % 6 === 0 ? firstBlock(world.jet.pos, lock.target.pos)?.box != null : lock.hidden;
-  if (off < LOCK.cone && far < LOCK.range && !lock.hidden) {
+  if (off < LOCK.cone && far < lockReach(world) && !lock.hidden) {
     const quality = 1.15 - (off / LOCK.cone) * 0.6;
-    lock.share = Math.min(1, lock.share + (dt / LOCK.seconds) * quality * world.loadout.lockRate);
+    lock.share = Math.min(1, lock.share + (dt / LOCK.seconds) * quality * world.loadout.lockRate * lockPace(world));
   } else lock.share = Math.max(0, lock.share - dt * 0.9);
 }
 
 /** Which way to a target that is off the glass, or too far to lock: '' when the nose is near enough. */
-export function wayToTarget(jet, target) {
+export function wayToTarget(jet, target, reach) {
   const to = normalize(sub(target.pos, jet.pos));
   const ahead = dot(to, jet.fwd);
   const aside = dot(to, rightOf(jet));
@@ -104,7 +105,7 @@ export function wayToTarget(jet, target) {
     return `TARGET ON YOUR ${turn}: TURN ${turn}`;
   }
   const far = distance(target.pos, jet.pos);
-  return far >= LOCK.range ? `TARGET ${(far / 1000).toFixed(1)} KM OFF: CLOSE TO ${(LOCK.range / 1000).toFixed(1)}` : '';
+  return far >= reach ? `TARGET ${(far / 1000).toFixed(1)} KM OFF: CLOSE TO ${(reach / 1000).toFixed(1)}` : '';
 }
 
 /**
@@ -115,7 +116,7 @@ export function previewShot(world) {
   const { lock, loadout, jet } = world;
   if (!lock.target) return [];
   const far = distance(lock.target.pos, jet.pos);
-  const way = wayToTarget(jet, lock.target);
+  const way = wayToTarget(jet, lock.target, lockReach(world));
   if (way && lock.share < LOCK.fireFrom) return [way];
   if (lock.target.tagOnly) {
     if (loadout.net <= 0) return ['NO NETS: LAND TO RELOAD'];
@@ -132,7 +133,7 @@ export function previewShot(world) {
     if (end === 'TOWER') return ['FIRE NOW: HITS THE TOWER'];
     return [end === 'MISS' ? 'FIRE NOW: IT MAY MISS' : `FIRE NOW: HITS ${end}`];
   }
-  const wait = (((LOCK.beatsFlares - lock.share) * LOCK.seconds) / loadout.lockRate).toFixed(1);
+  const wait = (((LOCK.beatsFlares - lock.share) * LOCK.seconds) / loadout.lockRate / lockPace(world)).toFixed(1);
   if (lock.share >= LOCK.fireFrom) return [lock.target.flares > 0 ? 'FIRE NOW: FLARES FOOL IT' : 'FIRE NOW: IT MAY MISS', `HOLD ${wait} S: SURE HIT`];
   return [`HOLD NOSE ON: LOCK IN ${wait} S`];
 }
@@ -316,7 +317,7 @@ export function foreseeDart(world) {
 function stepMissiles(world, dt) {
   for (const m of world.missiles) {
     // A tower between a pirate missile and the jet breaks its lock for good: it flies on, blind.
-    if (m.target === world.jet && m.life < 6.9 && world.tick % 4 === 0) {
+    if (m.target === world.jet && m.life < 6.9 && world.tick % 4 === 0 && towersHide(world)) {
       const tower = firstBlock(m.pos, world.jet.pos)?.box;
       if (tower) {
         m.target = null;

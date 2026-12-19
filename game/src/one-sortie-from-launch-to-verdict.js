@@ -7,7 +7,8 @@ import { burnFuel, createCondition, handlingLeft, isBingo, isServiced, landingWo
 import { catapult, findContact, judgeTouchdown, rollOut, scrapeAlong, whatCostIt } from './landings-and-crashes-that-read.js';
 import { createLoadout, skinDistance, stepWeapons } from './weapons-cannon-darts-net-flares.js';
 import { ENEMY_TYPES, startCountingPirates, stepPirates } from './pirates-and-their-minds.js';
-import { missionById } from './missions-with-different-goals.js';
+import { missionById, skiesOver } from './missions-with-different-goals.js';
+import { createSky, stepSky } from './skies-that-change-the-fight.js';
 import { beginWreck, sinceImpact, stepWreck, wreckIsOver } from './crashes-that-break-the-jet-apart.js';
 
 export const STEP = 1 / 60;
@@ -16,10 +17,10 @@ export const IDLE_CONTROLS = { pitch: 0, bank: 0, roll: 0, yaw: 0, throttle: 0, 
 
 const EDGE = 4300;
 
-export function createSortie({ missionId, seed = 1, upgrades = NO_UPGRADES }) {
+export function createSortie({ missionId, seed = 1, upgrades = NO_UPGRADES, sky = 'clear' }) {
   const mission = missionById(missionId);
   const world = {
-    mission, seed, upgrades, random: createRandom(seed), tick: 0, time: 0, phase: 'flying',
+    mission, sky: createSky(skiesOver(mission).includes(sky) ? sky : 'clear', seed), seed, upgrades, random: createRandom(seed), tick: 0, time: 0, phase: 'flying',
     controls: { ...IDLE_CONTROLS },
     jet: createFlightState([STRIP.x - STRIP.halfLength, STRIP.y + 8, STRIP.z], [-1, 0, 0], 110),
     condition: createCondition(upgrades), loadout: createLoadout(upgrades),
@@ -77,6 +78,7 @@ function worldVerbs(world) {
       // Shrike's plating shrugs off part of a dart, so beating her takes guns as well.
       e.hp -= amount * (weapon === 'dart' ? ENEMY_TYPES[e.type]?.dartShare ?? 1 : 1);
       e.hitFlash = 1;
+      if (world.sky.flash > 0) world.sky.flashHits += 1;
       world.emit('enemyHit', { pos, enemy: e, weapon });
       if (e.hp <= 0) {
         world.tally.kills[e.type] = (world.tally.kills[e.type] ?? 0) + 1;
@@ -234,6 +236,7 @@ export function stepSortie(world, controls, dt = STEP) {
   world.tick += 1;
   world.time += dt;
   world.phaseTime += dt;
+  stepSky(world, dt);
   if (world.phase === 'flying') flyJet(world, dt);
   else if (world.phase === 'deck') stepDeck(world, dt);
   else if (world.phase === 'crashing') stepCrash(world, dt);

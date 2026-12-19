@@ -21,6 +21,10 @@ const LINES = {
   landed: [['dove', 'Kestrel on the wire. Crew is running.']],
   won: [['dove', 'That did it, Kestrel. Bring her home.']],
   nearMiss: [['tally', 'That one parted my hair!'], ['wren', 'Missed. Her turn to worry.']],
+  lit: [['tally', 'Searchlight on us! Turn hard, lose it!'], ['wren', 'They see us. No tower will help until we are dark.']],
+  glowing: [['tally', 'Burner off! They can see us from the moon!']],
+  lightning: [['tally', 'There they are! Lock, lock, lock!'], ['wren', 'I see them. Two seconds.']],
+  gust: [['tally', 'Wind! Hold her off the walls!']],
   rivalSlide: [['shrike', 'Smile, falcon!'], ['shrike', 'Catch this one!'], ['shrike', 'Boo.']],
   crashTower: [['tally', 'Eject! That tower did not move one inch!']],
   crashStreet: [['tally', 'Out, out! We just parked on the tram stop!']],
@@ -78,6 +82,12 @@ export function createRadio() {
           world.saidHurt = true;
           speak(...pick('hurt', LINES.hurt), false);
         }
+      } else if (e.type === 'lit') {
+        const key = e.by === 'burner' ? 'glowing' : 'lit';
+        if (quiet <= 0) speak(...pick(key, LINES[key]), false);
+      } else if (e.type === 'lightning' || e.type === 'gust') {
+        // The sky speaks often; the crew only remarks on it the first few times.
+        if ((used[e.type] ?? 0) < 2) speak(...pick(e.type, LINES[e.type]), false);
       } else if (LINES[e.type]) speak(...pick(e.type, LINES[e.type]), URGENT.has(e.type));
     }
     if (world.jet.stalled && !world.saidStall) {

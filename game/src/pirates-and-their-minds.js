@@ -3,6 +3,7 @@
 import { add, along, clamp, cross, distance, dot, ease, flatDistance, normalize, rotateAbout, scale, sub } from './vector-math.js';
 import { firstBlock, highestRoof, surfaceAt } from './city-of-port-vesper.js';
 import { launchMissile, leadPoint } from './weapons-cannon-darts-net-flares.js';
+import { pirateSight } from './skies-that-change-the-fight.js';
 
 /** One row for each enemy type; `size` scales its model. The title screen's count is read from this table. */
 export const ENEMY_TYPES = {
@@ -74,7 +75,9 @@ function acrossTheNose(e, jet) {
 function shootBursts(e, world, dt, { range, pause, rounds, damage, spread, speed = 330 }) {
   e.wait -= dt;
   const prey = e.prey?.hp > 0 && distance(e.prey.pos, e.pos) < range ? e.prey : world.jet;
-  if (e.wait > 0 || distance(prey.pos, e.pos) > range || world.phase !== 'flying') return;
+  // Dark and fog hide the jet; what they came to wreck stands where it always stood.
+  const sees = prey === world.jet ? range * pirateSight(world) : range;
+  if (e.wait > 0 || distance(prey.pos, e.pos) > sees || world.phase !== 'flying') return;
   if (e.burst === 0 && !canSee(e.pos, prey.pos)) {
     e.wait = 0.5;
     return;
@@ -170,7 +173,7 @@ function stepMounted(e, world, dt) {
     // in along her flank she dare not fire one at all: that lane is the way to her engines.
     const inTheAir = world.missiles.some((m) => !m.friendly && m.name === ship.name);
     const far = distance(world.jet.pos, e.pos);
-    if (e.missileWait < 0 && !inTheAir && far > 340 && far < 1100 && canSee(e.pos, world.jet.pos)) {
+    if (e.missileWait < 0 && !inTheAir && far > 340 && far < 1100 * pirateSight(world) && canSee(e.pos, world.jet.pos)) {
       e.missileWait = 27;
       launchMissile(world, e, 'THE TOLLKEEPER', 15);
     }

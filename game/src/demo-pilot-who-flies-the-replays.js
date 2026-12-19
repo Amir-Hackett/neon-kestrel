@@ -183,7 +183,8 @@ const plans = {
     const partAft = -dot(sub(part.pos, ship.pos), ship.fwd);
     const inLane = abeam > 70 && abeam < 420 && aft > partAft - 40 && dot(jet.fwd, ship.fwd) > 0.75;
     if (inLane) {
-      if (distance(jet.pos, part.pos) > (belly ? 310 : 250)) {
+      // Already close to her side, the run has to end sooner or it ends in her.
+      if (distance(jet.pos, part.pos) > (belly || abeam < 150 ? 320 : 250)) {
         flyAt(world, c, leadPoint(jet.pos, part, WEAPONS.cannon.speed), { low: true, speed: 104 });
         return shootAt(world, c, part);
       }

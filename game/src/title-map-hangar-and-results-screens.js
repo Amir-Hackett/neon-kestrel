@@ -2,7 +2,8 @@
 // districts, the hangar, pause, and the results sheet that says what decided the sortie.
 import { add } from './vector-math.js';
 import { DISTRICTS, LANDMARKS, STRIP, districtById } from './city-of-port-vesper.js';
-import { MEDAL_COUNT, MISSIONS, medalsEarned } from './missions-with-different-goals.js';
+import { MEDAL_COUNT, MISSIONS, SORTIES, medalsEarned, skiesOver, sortieKey } from './missions-with-different-goals.js';
+import { SKIES, medalsUnder, skyCard } from './skies-that-change-the-fight.js';
 import { ENEMY_TYPES } from './pirates-and-their-minds.js';
 import { WEAPONS } from './weapons-cannon-darts-net-flares.js';
 import { fuelShare } from './fuel-and-damage-decisions.js';
@@ -19,7 +20,7 @@ export const HOOK = 'THE CITY IS THE BATTLEFIELD: EVERY TOWER IS COVER, ONE ROOF
 
 /** Counted from the tables that define them, so the strip cannot drift from the game. */
 export const TOTALS = [
-  [MISSIONS.length, 'MISSIONS'], [DISTRICTS.length, 'DISTRICTS'], [Object.keys(ENEMY_TYPES).length, 'ENEMY TYPES'],
+  [SORTIES.length, 'SORTIES, EVERY ONE FLOWN TO A WIN'], [Object.keys(ENEMY_TYPES).length, 'ENEMY TYPES'],
   [Object.keys(WEAPONS).length, 'WEAPONS'], [MEDAL_COUNT, 'MEDALS'], [UPGRADES.length, 'UPGRADES'],
 ];
 
@@ -146,8 +147,26 @@ export function drawTitle(g, w, viewProj, book, ui, time) {
 
 const CARD = { w: 430, y: 92, h: 606 };
 
-/** The mission card: goal, district, threats, the medals, the crew's advice. */
-export function drawMap(g, w, viewProj, book, ui, selected) {
+/** A row of buttons, one for each sky this mission can be flown under; a star marks a sky already beaten. */
+function drawSkies(g, x, y, wide, m, sky, book, ui) {
+  const list = skiesOver(m);
+  const each = (wide - (list.length - 1) * 8) / list.length;
+  list.forEach((id, i) => {
+    const left = x + i * (each + 8);
+    const on = id === sky;
+    g.fillStyle = on ? SKIES[id].colour : '#1d1a2b';
+    g.fillRect(left, y, each, 36);
+    g.strokeStyle = on ? '#ffffff' : SKIES[id].colour;
+    g.lineWidth = on ? 3 : 2;
+    g.strokeRect(left, y, each, 36);
+    const beaten = book.medals[sortieKey(m.id, id)]?.[0] ? ' ★' : '';
+    inkText(g, SKIES[id].short + beaten, left + each / 2, y + 26, 22, on ? '#ffffff' : SKIES[id].colour, 'center');
+    ui.buttons.add(left, y, each, 36, `sky:${id}`);
+  });
+}
+
+/** The mission card: goal, threats, the sky to fly it under and what that changes, its medals, the crew's advice. */
+export function drawMap(g, w, viewProj, book, ui, selected, sky) {
   drawPins(g, w, viewProj, book, selected, ui, { top: 120, bottom: 700, right: w - CARD.w - 30 });
   inkText(g, 'PORT VESPER: CHOOSE A SORTIE', 28, 56, 44, LIT.cream);
   inkText(g, `CREDITS ${book.credits}    MEDALS ${medalsHeld(book)} OF ${MEDAL_COUNT}`, 30, 88, 24, LIT.amber);
@@ -162,7 +181,7 @@ export function drawMap(g, w, viewProj, book, ui, selected) {
   inkText(g, `DISTRICT: ${d.name}`, x + 20, y, 22, d.colour);
   inkText(g, '★'.repeat(m.stars), x + CARD.w - 20, y, 22, LIT.amber, 'right');
   const section = (label, text, colour) => {
-    y += 40;
+    y += 34;
     inkText(g, label, x + 20, y, 20, colour);
     for (const t of wrapText(g, text, CARD.w - 44, 20)) {
       y += 25;
@@ -171,18 +190,23 @@ export function drawMap(g, w, viewProj, book, ui, selected) {
   };
   section('GOAL', m.goal, LIT.green);
   section('THREATS', m.threats, LIT.red);
-  section('TALLY SAYS', m.coach, LIT.amber);
-  y += 14;
-  m.medals.forEach((medal, i) => {
-    y += 32;
-    drawMedal(g, x + 34, y - 8, 14, book.medals[m.id]?.[i], i);
+  drawSkies(g, x + 20, y + 16, CARD.w - 40, m, sky, book, ui);
+  y += 50;
+  // At dusk the advice is about the mission; under any other sky it is about what the sky changes.
+  if (sky === 'clear') section('TALLY SAYS', m.coach, LIT.amber);
+  else section(SKIES[sky].name, skyCard(m, sky), SKIES[sky].colour);
+  y += 8;
+  const key = sortieKey(m.id, sky);
+  medalsUnder(m, sky).forEach((medal, i) => {
+    y += 30;
+    drawMedal(g, x + 34, y - 8, 13, book.medals[key]?.[i], i);
     inkText(g, medal.name, x + 58, y, 20, LIT.cream);
   });
-  if (book.best[m.id]) inkText(g, `BEST ${book.best[m.id]}`, x + CARD.w - 20, y, 22, LIT.teal, 'right');
+  if (book.best[key]) inkText(g, `BEST ${book.best[key]}`, x + CARD.w - 20, y, 22, LIT.teal, 'right');
   button(g, ui, x + 20, CARD.y + CARD.h - 76, CARD.w - 40, 58, open ? 'ENTER: LAUNCH' : 'WIN ANOTHER SORTIE TO OPEN', 'launch', { hot: true, off: !open, size: 28 });
   button(g, ui, 28, 726, 170, 50, 'H: HANGAR', 'hangar');
   button(g, ui, 214, 726, 170, 50, 'ESC: TITLE', 'title');
-  inkText(g, 'ARROWS OR CLICK A PIN', 404, 760, 22, LIT.cream);
+  inkText(g, 'LEFT / RIGHT: SORTIE    UP / DOWN: SKY', 404, 760, 22, LIT.cream);
 }
 
 export function drawHangar(g, w, book, ui, selected) {
@@ -301,6 +325,7 @@ export function drawResults(g, w, world, ui, pay) {
   const title = won ? 'SORTIE WON' : outcome.crash ? 'KESTREL LOST' : 'SORTIE FAILED';
   inkText(g, title, 30, 92, 74, '#ffffff');
   inkText(g, mission.title, w - 30, 84, 44, LIT.cream, 'right');
+  if (world.sky.id !== 'clear') inkText(g, SKIES[world.sky.id].name, w - 30, 124, 32, SKIES[world.sky.id].colour, 'right');
   g.font = `38px ${TYPE.head}`;
   inkText(g, outcome.line, 30, 140, Math.min(38, (38 * (w - 60)) / g.measureText(outcome.line).width), won ? '#fff1a8' : '#ffd9d9');
   const paper = won ? { x: 34, y: 186, w: 500, h: 520 } : { x: 34, y: 196, w: 430, h: 500 };
@@ -314,10 +339,11 @@ export function drawResults(g, w, world, ui, pay) {
   big.forEach(([label, value, colour], i) => tile(g, x0 + (i % across) * (tw + 14), 180 + Math.floor(i / across) * (th + 12), tw, th, label, value, colour));
   if (won) {
     panel(g, x0, 596, wide, 120, LIT.amber);
-    medalsEarned(world).forEach((got, i) => {
-      const x = x0 + (i + 0.5) * (wide / 3);
+    const medals = medalsUnder(mission, world.sky.id);
+    medalsEarned(world).forEach((got, i, all) => {
+      const x = x0 + (i + 0.5) * (wide / all.length);
       drawMedal(g, x, 626, 24, got, i);
-      inkText(g, mission.medals[i].name, x, 675, Math.min(21, 300 / mission.medals[i].name.length + 5), got ? LIT.cream : '#a5a6ba', 'center');
+      inkText(g, medals[i].name, x, 675, Math.min(21, 300 / medals[i].name.length + 5), got ? LIT.cream : '#a5a6ba', 'center');
     });
     const line = small.join('   ');
     g.font = `22px ${TYPE.head}`;

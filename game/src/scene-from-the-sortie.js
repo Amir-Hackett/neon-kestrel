@@ -13,6 +13,23 @@ import { place } from './webgl-cel-renderer.js';
 /** How far each sortie's evening has gone: 0 is low sun, 1 is full night. */
 const HOUR = { firstlight: 0, docks: 0.3, blimp: 0.85, tram: 0.1, mercy: 0.6, deadair: 0.4, alive: 1, duel: 0, hotroof: 0.06, tollkeeper: 0.35 };
 export const hourOf = (missionId) => HOUR[missionId] ?? 0.2;
+/**
+ * The air of a sortie: how dark, how thick, what veil hangs over it, and how far it hides the pirates.
+ * The rules of each sky live in its own file; this only makes them visible.
+ */
+export function airOf(world) {
+  const { id, flash } = world.sky;
+  const hour = hourOf(world.mission.id);
+  if (id === 'night') return { night: 1, haze: 1.1, veil: [0.03, 0.035, 0.11, 0.6], flash: 0, hide: 0.3 };
+  if (id === 'fog') return { night: hour * 0.5, haze: 6.6, veil: [0.52, 0.45, 0.58, 0.92], flash: 0, hide: 0.9 };
+  if (id === 'storm') {
+    // A bolt flickers twice, then dies away.
+    const bolt = flash > 0 ? flash * (0.65 + 0.35 * Math.cos(flash * 26)) : 0;
+    return { night: 0.75, haze: 2.1, veil: [0.17, 0.19, 0.31, 0.85], flash: bolt, hide: 0.75 * (1 - Math.min(1, flash * 3)) };
+  }
+  return { night: hour, haze: 1, veil: [0, 0, 0, 0], flash: 0, hide: 0 };
+}
+
 /** South-west, over the harbour mouth: ahead of the avenue and off the shoulder of the approach. */
 export const sunAt = (night) => normalize([-0.62, mix(0.135, 0.03, night), 0.78]);
 
@@ -45,7 +62,8 @@ export function placeKestrel(items, jet, { darts = 4, burning = true, time = 0, 
 /** Each gang machine wears its own colour outside the black ink, so it is known at any range. */
 const RIMS = { drone: [0.85, 1, 0.25, 1], glider: [1, 0.42, 0.16, 1], tug: [1, 0.72, 0.2, 1], flak: [1, 0.36, 0.2, 1], dish: [1, 0.3, 0.6, 1], shrike: [1, 0.22, 0.48, 1], blimp: [0.3, 1, 0.9, 1], engine: [1, 0.5, 0.15, 1], gun: [1, 0.3, 0.25, 1], vault: [0.8, 1, 0.25, 1] };
 const PIRATE_LIFT = 0.28;
-const SCORCHED = [0.05, 0.03, 0.06, 0.3];
+const FLOODLIT = [0.85, 0.92, 1, 0.3];
+const SCORCHED =[0.05, 0.03, 0.06, 0.3];
 
 function placePirate(items, e, time) {
   const tint = e.hitFlash > 0 ? [1, 0.95, 0.7, e.hitFlash * (e.type === 'shrike' ? 0.16 : 0.4)] : null;
@@ -74,7 +92,7 @@ export function sceneItems(world, time) {
   const items = [];
   const jet = world.jet;
   if (world.phase !== 'crashing' && !(world.phase === 'over' && world.crash)) {
-    placeKestrel(items, jet, { darts: world.loadout.dart, burning: !world.condition.fuelOut, time });
+    placeKestrel(items, jet, { darts: world.loadout.dart, burning: !world.condition.fuelOut, time, tint: world.sky.lit ? FLOODLIT : null });
   } else {
     placeWreck(items, world.wreck, time);
   }

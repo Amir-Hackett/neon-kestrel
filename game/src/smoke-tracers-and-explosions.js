@@ -9,7 +9,7 @@ const MOST = 900;
 /** No puff, flame or flash ever covers more than this share of the distance to it: the screen stays a picture. */
 const WIDEST = 0.2;
 const BEAM = 380;
-const SEARCHLIGHTS = [[-640, 150, -1020], [260, 120, -180], [-900, 90, 60], [880, 60, -1840], [-400, 40, 1500], [600, 40, 1400]];
+const DROPS = 130;
 /** The streak each flying pirate drags behind it, in its own colour. */
 const ENGINE_TRAILS = {
   drone: { back: 5, width: 0.8, life: 1.3, colour: [0.82, 1, 0.3, 0.75] },
@@ -276,6 +276,19 @@ export function createEffects() {
     card(out, along(a, side, -wide0), along(b, side, -wide1), along(b, side, wide1), along(a, side, wide0), colour, alpha, kind);
   }
 
+  /** Rain in a box ahead of the lens. Each drop keeps its place by its number, so nothing has to be stored. */
+  function rain(out, view, wind, time) {
+    const fall = normalize(sub([6, -80, 4], scale(wind, 0.55)));
+    for (let i = 0; i < DROPS; i += 1) {
+      const [a, b, c] = [(i * 0.618) % 1, (i * 0.7549 + 0.3) % 1, (i * 0.5698) % 1];
+      const deep = 14 + c * 70;
+      const x = (a - 0.5) * deep * 1.9;
+      const y = (0.5 - ((b + time * (1.5 + c * 0.7)) % 1)) * deep * 1.3;
+      const p = add(along(along(view.pos, view.fwd, deep), view.right, x), scale(view.top, y));
+      streak(out, view, p, along(p, fall, 2.2 + deep * 0.05), 0.02, 0.03 + deep * 0.0009, [0.66, 0.74, 0.95], 0.34, KIND.streak);
+    }
+  }
+
   /** How much of a searchlight to show: none near the lens, across the jet, or behind the instruments. */
   function beamShare(view, lamp, d, jetPos) {
     let share = 1;
@@ -379,12 +392,16 @@ export function createEffects() {
     for (const m of world.missiles) billboard(glow, view, along(m.pos, m.fwd, -2.4), 3.2, m.friendly ? [1, 0.7, 0.3] : [1, 0.3, 0.4], 1, KIND.glow);
     for (const c of world.cables) if (!c.snapped) streak(smoke, view, c.tug.pos, add(world.tram.pos, [0, 4, 0]), 0.45, 0.45, [0.06, 0.04, 0.1], 1, KIND.ribbon);
     const jet = world.jet;
-    SEARCHLIGHTS.forEach(([x, y, z], i) => {
+    const hunting = world.sky.id === 'night';
+    world.sky.lamps.forEach((lamp, i) => {
       const swing = time * 0.22 + i * 1.9;
-      const d = normalize([Math.cos(swing) * 0.4, 1, Math.sin(swing * 0.8) * 0.4]);
-      const seen = beamShare(view, [x, y, z], d, jet.pos);
-      if (seen > 0.01) streak(glow, view, [x, y, z], along([x, y, z], d, BEAM), 2, 26, [0.62, 0.72, 1], (0.10 + night * 0.16) * seen, KIND.beam);
+      const d = hunting ? lamp.dir : normalize([Math.cos(swing) * 0.4, 1, Math.sin(swing * 0.8) * 0.4]);
+      // A lamp that has found the jet is shown whatever is in front of it: that is the warning.
+      const seen = lamp.on ? 1 : beamShare(view, lamp.pos, d, jet.pos);
+      const long = lamp.on ? distance(lamp.pos, jet.pos) * 1.25 : hunting ? BEAM * 1.4 : BEAM;
+      if (seen > 0.01) streak(glow, view, lamp.pos, along(lamp.pos, d, long), 2, long * 0.075, [0.62, 0.72, 1], (0.10 + night * 0.16 + (hunting ? 0.16 : 0)) * seen, KIND.beam);
     });
+    if (world.sky.id === 'storm') rain(glow, view, jet.velocity, time);
     if (world.phase !== 'crashing' && world.phase !== 'over') {
       const power = world.condition.fuelOut ? 0 : 0.35 + jet.throttle * 0.4 + (jet.burner ? 0.5 : 0);
       const r = rightOf(jet);
