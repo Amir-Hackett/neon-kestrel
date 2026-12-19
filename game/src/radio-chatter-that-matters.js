@@ -25,7 +25,7 @@ const LINES = {
   glowing: [['tally', 'Burner off! They can see us from the moon!']],
   lightning: [['tally', 'There they are! Lock, lock, lock!'], ['wren', 'I see them. Two seconds.']],
   gust: [['tally', 'Wind! Hold her off the walls!']],
-  rivalSlide: [['shrike', 'Smile, falcon!'], ['shrike', 'Catch this one!'], ['shrike', 'Boo.']],
+  rivalSlide: [['tally', 'She is sideways! Shoot her!'], ['shrike', 'Catch this one!'], ['shrike', 'Boo.']],
   crashTower: [['tally', 'Eject! That tower did not move one inch!']],
   crashStreet: [['tally', 'Out, out! We just parked on the tram stop!']],
   crashWater: [['wren', 'Ejecting! Can you swim, Tally?']],

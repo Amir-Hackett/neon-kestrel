@@ -75,6 +75,26 @@ function bestBreak(world, hunter) {
   return left <= right ? 'LEFT' : 'RIGHT';
 }
 
+/** In a street, a hard turn may simply meet a wall: true when both sides do, within a second and a half. */
+function walledIn(world) {
+  return [-1, 1].every((side) => {
+    for (const [, ghost] of flyOn(world, breakControls(side), 1.5)) if (solidAt(ghost.pos, 2)) return true;
+    return false;
+  });
+}
+
+/** Hands off the stick: does the jet pass inside the next ring? */
+function threadsTheRing(world) {
+  const ring = world.rings.find((r) => !r.passed);
+  if (!ring || distance(ring.pos, world.jet.pos) > 420) return false;
+  for (const [, ghost] of flyOn(world, HANDS_OFF, 3.5)) {
+    const to = sub(ghost.pos, ring.pos);
+    if (Math.abs(dot(to, ring.normal)) < 5) return distance(ghost.pos, ring.pos) < ring.radius - 5;
+    if (solidAt(ghost.pos, 4)) return false;
+  }
+  return false;
+}
+
 /** Whoever could hit the jet if it just flew on: a missile first, then the nearest gun with a clear line. */
 export function hunterOf(world) {
   const missile = incoming(world)[0];
@@ -98,6 +118,7 @@ function hunted(world) {
   // Lit up by a searchlight, a tower shakes off no missile: do not promise that one will.
   const side = !missile || towersHide(world) ? bestBreak(world, from) : null;
   if (side) rows.push([`BREAK ${side}: TOWER BLOCKS ${who}`, 'good']);
+  else if (!missile && walledIn(world)) rows.push(['BREAK NOW: YOU HIT A TOWER', 'bad']);
   if (!missile) return rows;
   const far = distance(missile.pos, jet.pos);
   if (!side && world.loadout.flare > 0 && missile.homing < LOCK.beatsFlares) rows.push([far < 420 ? 'FLARES, F: IT IS FOOLED' : 'FLARES, F: TOO EARLY YET', far < 420 ? 'good' : 'wait']);
@@ -116,6 +137,7 @@ export function nextMoves(world) {
   // On the way in, the landing comes first; only a shot that is ready now may speak over it.
   if (ready) rows.push(shot[0]);
   rows.push(...hunted(world));
+  if (!landing && !rows.some(([text]) => text.startsWith('HOLD COURSE')) && threadsTheRing(world)) rows.push(['HOLD COURSE: THROUGH THE RING', 'good']);
   if (advice) rows.push([advice, 'good']);
   if (decision) rows.push([decision, 'wait']);
   if (world.missionWon) rows.push(['ENTER: END HERE, NO LANDING BONUS', 'wait']);
