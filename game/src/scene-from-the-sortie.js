@@ -7,7 +7,7 @@ import { approachRings, wantsToLand } from './one-sortie-from-launch-to-verdict.
 import { buildDart, buildFlames, buildKestrel, buildKestrelParts, buildLandingGear, DART_RAILS } from './kestrel-built-from-panels.js';
 import { PIECES } from './crashes-that-break-the-jet-apart.js';
 import { MODEL_MAKERS } from './pirate-machines-built-from-scrap.js';
-import { buildCityMesh, buildStreetFurniture } from './city-mesh-with-lit-windows.js';
+import { buildCityMesh, buildLowCityMesh, buildStreetFurniture } from './city-mesh-with-lit-windows.js';
 import { place } from './webgl-cel-renderer.js';
 
 /** How far each sortie's evening has gone: 0 is low sun, 1 is full night. */
@@ -23,7 +23,7 @@ const AMBER = [1, 0.62, 0.2, 1];
 const GREEN = [0.4, 1, 0.55, 1];
 
 export function buildAllModels() {
-  const models = { city: buildCityMesh(), kestrel: buildKestrel(), dart: buildDart(), gear: buildLandingGear(), flames: buildFlames(), ...buildKestrelParts(), ...buildStreetFurniture() };
+  const models = { city: buildCityMesh(), lowCity: buildLowCityMesh(), kestrel: buildKestrel(), dart: buildDart(), gear: buildLandingGear(), flames: buildFlames(), ...buildKestrelParts(), ...buildStreetFurniture() };
   for (const [name, make] of Object.entries(MODEL_MAKERS)) models[name] = make();
   return models;
 }
@@ -50,7 +50,8 @@ function placePirate(items, e, time) {
   const tint = e.hitFlash > 0 ? [1, 0.95, 0.7, e.hitFlash * (e.type === 'shrike' ? 0.16 : 0.4)] : null;
   const model = e.mount ? { engine: 'engine', gun: 'gun', vault: 'vault' }[e.part] : e.type;
   const lit = { lift: PIRATE_LIFT, rim: RIMS[model] };
-  items.push({ ...place(model, e.pos, e.fwd, e.up, e.size, INK_NEAR, tint), ...lit });
+  const { fwd, up } = e.pose ?? e;
+  items.push({ ...place(model, e.pos, fwd, up, e.size, INK_NEAR, tint), ...lit });
   if (e.type === 'glider' || e.type === 'tug') {
     const spun = rotateAbout(normalize(cross(e.up, cross(e.fwd, e.up))), e.up, time * 23 + e.id);
     items.push({ ...place('rotor', along(e.pos, e.up, 3.6 * e.size), spun, e.up, e.size, 1.4), lift: PIRATE_LIFT });
@@ -82,7 +83,7 @@ export function sceneItems(world, time) {
     const sway = w.falling ? Math.sin(time * 3) * 0.3 : Math.sin(time * 1.1) * 0.06;
     items.push(place(WARD_MODELS[w.kind], w.pos, w.fwd, w.kind === 'tram' ? normalize([sway, 1, 0]) : w.up, 1, INK_FAR));
   }
-  for (const m of world.missiles) items.push(place('dart', m.pos, m.fwd, Math.abs(m.fwd[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0], m.friendly ? 1.3 : 1.7, 1.6, m.friendly ? null : [1, 0.2, 0.3, 0.6]));
+  for (const m of world.missiles) items.push(place('dart', m.pos, m.fwd, Math.abs(m.fwd[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0], m.friendly ? 1.3 : m.rocket ? 2.6 : 2, 2, m.friendly ? null : [1, 0.2, 0.3, 0.45]));
   const next = world.rings.find((r) => !r.passed);
   for (const r of world.rings) if (!r.passed) placeRing(items, r, r === next ? TEAL : [0.35, 0.3, 0.6, 1], time, r === next);
   if (wantsToLand(world) && world.phase === 'flying') {

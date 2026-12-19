@@ -261,7 +261,7 @@ export function createRenderer(canvas, meshes, signCanvas) {
     drawSolids(air, multiply(viewProj, FLIP_Y), [city]);
     gl.frontFace(gl.CCW);
     drawWater(air, viewProj);
-    drawSolids(air, viewProj, [city, ...world.items]);
+    drawSolids(air, viewProj, [city, { model: 'lowCity', matrix: IDENTITY }, ...world.items]);
 
     gl.enable(gl.BLEND);
     gl.depthMask(false);

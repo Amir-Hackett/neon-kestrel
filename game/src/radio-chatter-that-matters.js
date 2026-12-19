@@ -20,6 +20,8 @@ const LINES = {
   scrape: [['tally', 'That was a BUILDING, Wren!']],
   landed: [['dove', 'Kestrel on the wire. Crew is running.']],
   won: [['dove', 'That did it, Kestrel. Bring her home.']],
+  nearMiss: [['tally', 'That one parted my hair!'], ['wren', 'Missed. Her turn to worry.']],
+  rivalSlide: [['shrike', 'Smile, falcon!'], ['shrike', 'Catch this one!'], ['shrike', 'Boo.']],
   crashTower: [['tally', 'Eject! That tower did not move one inch!']],
   crashStreet: [['tally', 'Out, out! We just parked on the tram stop!']],
   crashWater: [['wren', 'Ejecting! Can you swim, Tally?']],
@@ -40,7 +42,7 @@ const TAUNTS = {
   break: ['Not today!', 'Too slow on the trigger.'],
   limp: ['You scratched her. You will pay.', 'Lucky shot!'],
 };
-const URGENT = new Set(['falling', 'enemyMissile','fuelOut', 'won', 'bossDown', 'say']);
+const URGENT = new Set(['falling', 'enemyMissile', 'rivalSlide', 'fuelOut', 'won', 'bossDown', 'say']);
 
 export function createRadio() {
   let now = null;

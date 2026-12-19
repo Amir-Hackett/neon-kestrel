@@ -107,21 +107,34 @@ export function wayToTarget(jet, target) {
   return far >= LOCK.range ? `TARGET ${(far / 1000).toFixed(1)} KM OFF: CLOSE TO ${(LOCK.range / 1000).toFixed(1)}` : '';
 }
 
-/** What pressing the trigger would do right now, said before it is pressed. */
+/**
+ * What pressing the trigger would do right now, said before it is pressed, as "DO THIS: AND THIS HAPPENS".
+ * A second line, when there is one, is the other choice.
+ */
 export function previewShot(world) {
   const { lock, loadout, jet } = world;
-  if (!lock.target) return '';
+  if (!lock.target) return [];
   const far = distance(lock.target.pos, jet.pos);
   const way = wayToTarget(jet, lock.target);
-  if (way && lock.share < LOCK.fireFrom) return way;
-  if (lock.target.tagOnly) return loadout.net > 0 ? (far < 420 ? `NET NOW: TAGS HER, ${loadout.net} NETS LEFT` : 'DO NOT SHOOT: CLOSE TO 400 M AND NET HER') : 'NO NETS: LAND TO RELOAD';
-  if (lock.hidden) return 'NO LOCK: TOWER IN THE WAY';
-  if (loadout.dart === 0) return loadout.cannon > 0 ? 'DARTS GONE: CANNON OR LAND TO REARM' : 'WINCHESTER: LAND TO REARM';
-  const percent = Math.round(lock.share * 100);
-  const left = `${loadout.dart} ${loadout.dart === 1 ? 'DART' : 'DARTS'} LEFT`;
-  if (lock.share >= LOCK.beatsFlares) return `FIRE NOW: ${percent}% LOCK, ${left}`;
-  if (lock.share >= LOCK.fireFrom) return lock.target.flares > 0 ? `${percent}% LOCK: FLARES WOULD FOOL IT` : `FIRE: ${percent}% LOCK, ${left}`;
-  return `LOCKING ${percent}%: HOLD THE NOSE ON`;
+  if (way && lock.share < LOCK.fireFrom) return [way];
+  if (lock.target.tagOnly) {
+    if (loadout.net <= 0) return ['NO NETS: LAND TO RELOAD'];
+    return far < 420 ? ['NET NOW: TAGS HER', 'GUNS: YOU LOSE THE CARGO'] : ['CLOSE TO 400 M: THEN NET HER', 'GUNS: YOU LOSE THE CARGO'];
+  }
+  if (lock.hidden) return ['FIRE NOW: HITS THE TOWER', 'CLIMB: CLEAR SHOT'];
+  if (loadout.dart === 0) {
+    if (loadout.cannon === 0) return ['ALL GUNS DRY: LAND TO REARM'];
+    return far < WEAPONS.cannon.speed * WEAPONS.cannon.life ? ['DARTS GONE: CANNON REACHES'] : [`CANNON: CLOSE ${Math.round((far - WEAPONS.cannon.speed * WEAPONS.cannon.life) / 10) * 10} M MORE`];
+  }
+  if (lock.share >= LOCK.beatsFlares) {
+    const end = foreseeDart(world);
+    if (end === 'HIT') return ['FIRE NOW: HIT'];
+    if (end === 'TOWER') return ['FIRE NOW: HITS THE TOWER'];
+    return [end === 'MISS' ? 'FIRE NOW: IT MAY MISS' : `FIRE NOW: HITS ${end}`];
+  }
+  const wait = (((LOCK.beatsFlares - lock.share) * LOCK.seconds) / loadout.lockRate).toFixed(1);
+  if (lock.share >= LOCK.fireFrom) return [lock.target.flares > 0 ? 'FIRE NOW: FLARES FOOL IT' : 'FIRE NOW: IT MAY MISS', `HOLD ${wait} S: SURE HIT`];
+  return [`HOLD NOSE ON: LOCK IN ${wait} S`];
 }
 
 // ---- the triggers ----
@@ -151,14 +164,9 @@ function fireDart(world) {
   const { jet, loadout, lock } = world;
   if (loadout.dart <= 0) return world.emit('empty', { what: 'DARTS' });
   if (!lock.target || lock.share < LOCK.fireFrom) return world.emit('empty', { what: 'LOCK' });
-  const side = loadout.dart % 2 ? 1 : -1;
+  world.missiles.push(newDart(world));
   loadout.dart -= 1;
   world.tally.dartsFired += 1;
-  world.missiles.push({
-    pos: add(along(jet.pos, rightOf(jet), side * 4), scale(jet.up, -1)),
-    fwd: [...jet.fwd], up: [...jet.up], speed: jet.speed + 40, top: WEAPONS.dart.speed,
-    target: lock.target, homing: lock.share, life: WEAPONS.dart.life, damage: WEAPONS.dart.damage, friendly: true, name: 'DART',
-  });
   world.emit('dart', { pos: jet.pos, target: lock.target });
 }
 
@@ -209,6 +217,30 @@ export function launchMissile(world, from, name, damage = 26) {
   world.emit('enemyMissile', { pos: from.pos, name });
 }
 
+/** An unguided rocket thrown back at a pursuer: it passes `wide` metres off, unless you steer into it. */
+export function fireRocket(world, from, wide) {
+  const { jet } = world;
+  const muzzle = from.pos;
+  // The two close on each other, so they meet long before the rocket has flown the whole gap.
+  const meet = along(jet.pos, jet.velocity, distance(muzzle, jet.pos) / (jet.speed + 100));
+  const aim = normalize(sub(along(meet, rightOf(jet), wide), muzzle));
+  world.missiles.push({ pos: along(muzzle, aim, 8), fwd: aim, up: [0, 1, 0], speed: 60, top: 130, target: null, homing: 0, life: 4, damage: 14, friendly: false, name: from.name, rocket: true });
+  world.emit('enemyRocket', { pos: muzzle, name: from.name });
+}
+
+/** A missile that goes by close without hitting is worth telling: how near it came to the wing, in metres. */
+function noticeNearMiss(world, m) {
+  const { jet } = world;
+  const right = rightOf(jet);
+  const gap = distanceToSegment(m.pos, along(jet.pos, right, -9), along(jet.pos, right, 9));
+  if (gap >= (m.nearest ?? 60) && m.nearest < 22 && !m.told) {
+    m.told = true;
+    world.notice = { text: `MISSED BY ${Math.max(1, Math.round(m.nearest))} M`, at: world.time, strong: true };
+    world.emit('nearMiss', { pos: m.pos, metres: m.nearest });
+  }
+  m.nearest = Math.min(m.nearest ?? 60, gap);
+}
+
 function stepShots(world, dt) {
   for (const s of world.shots) {
     const from = s.pos;
@@ -243,10 +275,46 @@ function stepShots(world, dt) {
   world.shots = world.shots.filter((s) => s.life > 0);
 }
 
+/** One step of a missile's flight toward a target, or straight on without one. */
+export function flyMissile(m, target, dt) {
+  m.life -= dt;
+  m.speed = Math.min(m.top, m.speed + 190 * dt);
+  if (target) {
+    const want = normalize(sub(leadPoint(m.pos, target, m.speed), m.pos));
+    m.fwd = normalize(blend(m.fwd, want, ease(WEAPONS.dart.turn * (0.45 + m.homing), dt)));
+  }
+  m.pos = along(m.pos, m.fwd, m.speed * dt);
+}
+
+/** The dart as it would leave the rail this moment. */
+function newDart(world) {
+  const { jet, loadout, lock } = world;
+  return {
+    pos: add(along(jet.pos, rightOf(jet), (loadout.dart % 2 ? 1 : -1) * 4), scale(jet.up, -1)),
+    fwd: [...jet.fwd], up: [...jet.up], speed: jet.speed + 40, top: WEAPONS.dart.speed,
+    target: lock.target, homing: lock.share, life: WEAPONS.dart.life, damage: WEAPONS.dart.damage, friendly: true, name: 'DART',
+  };
+}
+
+/** Fly a dart in the mind at the target's present course: 'HIT', 'TOWER', 'MISS', or the name of who is in the way. */
+export function foreseeDart(world) {
+  const dart = newDart(world);
+  const t = world.lock.target;
+  const mark = { pos: [...t.pos], velocity: velocityOf(t) ?? [0, 0, 0], fwd: t.fwd, radius: t.radius, halfLength: t.halfLength };
+  while (dart.life > 1.5) {
+    const from = dart.pos;
+    flyMissile(dart, mark, 1 / 30);
+    mark.pos = along(mark.pos, mark.velocity, 1 / 30);
+    // The first hull met takes the dart, in the same order as the real flight.
+    const struck = world.enemies.find((e) => e.hp > 0 && skinDistance(e === t ? mark : e, dart.pos) < 9);
+    if (firstBlock(from, dart.pos)) return 'TOWER';
+    if (struck) return struck === t ? 'HIT' : struck.name;
+  }
+  return 'MISS';
+}
+
 function stepMissiles(world, dt) {
   for (const m of world.missiles) {
-    m.life -= dt;
-    m.speed = Math.min(m.top, m.speed + 190 * dt);
     // A tower between a pirate missile and the jet breaks its lock for good: it flies on, blind.
     if (m.target === world.jet && m.life < 6.9 && world.tick % 4 === 0) {
       const tower = firstBlock(m.pos, world.jet.pos)?.box;
@@ -257,12 +325,8 @@ function stepMissiles(world, dt) {
       }
     }
     const alive = m.target && (m.target === world.jet || m.target.hp > 0 || m.target.life > 0);
-    if (alive) {
-      const want = normalize(sub(leadPoint(m.pos, m.target, m.speed), m.pos));
-      m.fwd = normalize(blend(m.fwd, want, ease(WEAPONS.dart.turn * (0.45 + m.homing), dt)));
-    }
     const from = m.pos;
-    m.pos = along(m.pos, m.fwd, m.speed * dt);
+    flyMissile(m, alive ? m.target : null, dt);
     const wall = firstBlock(from, m.pos);
     if (wall || m.life <= 0) {
       m.life = 0;
@@ -282,7 +346,7 @@ function stepMissiles(world, dt) {
       m.life = 0;
       world.hurtJet(m.damage, m.name, m.pos);
       world.emit('blast', { pos: m.pos, size: 14 });
-    }
+    } else noticeNearMiss(world, m);
   }
   world.missiles = world.missiles.filter((m) => m.life > 0);
 }

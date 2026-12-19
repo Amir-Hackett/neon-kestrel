@@ -112,6 +112,8 @@ export function createSounds() {
       if (e.where === 'water') burst(2.4, 1800, 240, 0.8, 'bandpass', 0.1);
     },
     eject: () => burst(0.6, 600, 3800, 0.4, 'bandpass'),
+    enemyRocket: () => burst(0.5, 1400, 300, 0.4, 'bandpass'),
+    nearMiss: () => burst(0.45, 4200, 260, 0.6, 'bandpass'),
     splash: () => burst(1.1, 1500, 260, 0.3, 'bandpass'),
     pieceHit() {
       if (audio.currentTime < nextCannon) return;

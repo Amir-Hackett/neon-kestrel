@@ -2,7 +2,7 @@
 // Span's cables, the rooftop runway's lights, and the ridge behind it all. One mesh, drawn in one call.
 import { createRandom, mix } from './vector-math.js';
 import { createMeshBuilder, MATERIAL, rgb } from './low-poly-mesh-builder.js';
-import { BOXES, DRUMS, GROUND, LAMPS, LAND, RAILS, ROADS, SIGNALS, SIGNS, STRIP, TREES, DISTRICTS } from './city-of-port-vesper.js';
+import { BOXES, DRUMS, GROUND, LAMPS, LAND, LOW_CITY, RAILS, ROADS, SIGNALS, SIGNS, STRIP, TREES, DISTRICTS } from './city-of-port-vesper.js';
 
 const TOWER_TINTS = ['#2b4b7c', '#4a3a7d', '#1f6272', '#5a3a6c', '#2a4468'].map(rgb);
 const HOUSE_TINTS = ['#6b3f4d', '#4a4468', '#7a5344', '#3f5566', '#6a4a62'].map(rgb);
@@ -171,7 +171,11 @@ function buildLand(m) {
       m.facing([a[0], -6, a[1]], [b[0], -6, b[1]], [b[0], GROUND, b[1]], [a[0], GROUND, a[1]], inside, C.quay);
     }
   }
-  for (const r of ROADS) {
+  buildRoads(m, ROADS.slice(0, LOW_CITY.roads));
+}
+
+function buildRoads(m, roads) {
+  for (const r of roads) {
     const alongZ = r.x0 === r.x1;
     const long = alongZ ? r.z1 - r.z0 : r.x1 - r.x0;
     const h = r.width / 2;
@@ -254,7 +258,12 @@ function buildRidges(m, r) {
 }
 
 /** Few faces each, because there are hundreds: five-sided trees, two-box traffic lights, flat shining rails. */
-function dressLowCity(m) {
+export function buildLowCityMesh() {
+  const m = createMeshBuilder();
+  const r = createRandom(78);
+  buildRoads(m, ROADS.slice(LOW_CITY.roads));
+  for (const b of BOXES.slice(LOW_CITY.boxes)) DRESS[b.kind](m, b, r);
+  lightLamps(m, LAMPS.slice(LOW_CITY.lamps));
   TREES.forEach((t, i) => m.drum(t.x, t.z, GROUND, GROUND + t.high, t.high * 0.36, 0.3, 5, i % 3 ? C.leaf : C.leafDark));
   for (const s of SIGNALS) {
     m.box(s.x - 0.5, GROUND, s.z - 0.5, s.x + 0.5, 14, s.z + 0.5, C.metal);
@@ -265,7 +274,12 @@ function dressLowCity(m) {
     m.quad([r.x0, y, r.z + 4.5], [r.x1, y, r.z + 4.5], [r.x1, y, r.z - 4.5], [r.x0, y, r.z - 4.5], C.ballast);
     for (const d of [-2.4, 2.4]) m.quad([r.x0, y + 0.3, r.z + d + 0.5], [r.x1, y + 0.3, r.z + d + 0.5], [r.x1, y + 0.3, r.z + d - 0.5], [r.x0, y + 0.3, r.z + d - 0.5], C.rail);
   }
+  return m.finish();
 }
+
+const lightLamps = (m, lamps) => {
+  for (const l of lamps) m.box(l.x - 1.6, l.y - 1.8, l.z - 1.6, l.x + 1.6, l.y + 1.8, l.z + 1.6, LAMP_COLOURS[l.colour], MATERIAL.glow);
+};
 
 /** The loose things on a kerb that a sliding jet takes with it; each turns about its own middle. */
 export function buildStreetFurniture() {
@@ -284,7 +298,7 @@ export function buildCityMesh() {
   const m = createMeshBuilder();
   const r = createRandom(77);
   buildLand(m);
-  for (const b of BOXES) (DRESS[b.kind] ?? DRESS.shed)(m, b, r);
+  for (const b of BOXES.slice(0, LOW_CITY.boxes)) (DRESS[b.kind] ?? DRESS.shed)(m, b, r);
   for (const d of DRUMS) {
     const colour = d.kind === 'depot' ? C.white : d.kind === 'lighthouse' ? C.white : C.steel;
     m.drum(d.x, d.z, d.y0, d.y1, d.r, d.r1, 14, colour, 0, d.kind === 'depot' ? C.orange : C.dark);
@@ -293,8 +307,7 @@ export function buildCityMesh() {
   }
   buildBridgeCables(m);
   buildSigns(m);
-  for (const l of LAMPS) m.box(l.x - 1.6, l.y - 1.8, l.z - 1.6, l.x + 1.6, l.y + 1.8, l.z + 1.6, LAMP_COLOURS[l.colour], MATERIAL.glow);
-  dressLowCity(m);
+  lightLamps(m, LAMPS.slice(0, LOW_CITY.lamps));
   buildRidges(m, r);
   return m.finish();
 }

@@ -289,6 +289,8 @@ buildCutterDocks();
 buildLongSpan();
 buildHangarHeights();
 buildHarbourMouth();
+/** Where the low city begins in each list: it stands too far from the water to need mirroring. */
+export const LOW_CITY = { boxes: BOXES.length, roads: ROADS.length, lamps: LAMPS.length };
 buildLowCity();
 
 // ---- what the rules ask of the city ----

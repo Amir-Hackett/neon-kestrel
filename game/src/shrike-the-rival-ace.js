@@ -1,8 +1,8 @@
 // Shrike, the Gutterwind Gang's ace. She always says what she is about to do a beat before she does
 // it: her intent line and her last moves are on the pilot's screen, so beating her is reading her.
-import { add, along, clamp, distance, dot, flatDistance, normalize, scale, sub } from './vector-math.js';
+import { add, along, clamp, cross, distance, dot, flatDistance, normalize, rotateAbout, scale, smooth, sub } from './vector-math.js';
 import { createPirate, hasShotAt, stayClear, steer, ENEMY_TYPES } from './pirates-and-their-minds.js';
-import { launchMissile, leadPoint, releaseFlares } from './weapons-cannon-darts-net-flares.js';
+import { fireRocket, launchMissile, leadPoint, releaseFlares } from './weapons-cannon-darts-net-flares.js';
 
 /** Each move: how long it lasts, how fast it flies and the words on the rival panel. */
 export const SHRIKE_MOVES = {
@@ -32,13 +32,51 @@ export function createShrike(pos, heading, more = {}) {
   const e = createPirate('shrike', pos, heading, { flares: 3, mind: flyShrike, moves: [], ...more });
   e.run = { ...FIRST_RUN };
   e.openMoves = 0;
+  e.slide = null;
+  e.pose = null;
   e.move = more.move ?? 'stalk';
   e.moveLeft = more.moveLeft ?? 2.5;
   return e;
 }
 
 /** Her current line for the rival panel. */
-export const shrikeIntent = (e) => `${e.name} IS ${SHRIKE_MOVES[e.move].says(e.prizeName ?? 'YOU')}`;
+export const shrikeIntent = (e) => `${e.name} IS ${e.slide !== null ? SLIDE.says : SHRIKE_MOVES[e.move].says(e.prizeName ?? 'YOU')}`;
+
+/** Her canyon trick: still running down the street, she swings side-on and looses a rocket back past you. */
+const SLIDE = { seconds: 2.1, every: 5.2, first: 3.4, gap: 54, fires: 0.75, says: 'SLIDING ROUND TO SHOOT BACK' };
+
+function stepSlide(e, world, dt) {
+  const ahead = (e.pos[2] - world.jet.pos[2]) * e.run.dir;
+  const streetLeft = (farEndOf(e.run) - e.pos[2]) * e.run.dir;
+  if (e.slide === null) {
+    e.untilSlide = (e.untilSlide ?? SLIDE.first) - dt;
+    if (e.move !== 'lead' || e.untilSlide > 0 || ahead < 40 || ahead > 190 || streetLeft < 260 || world.phase !== 'flying') return;
+    e.slide = 0;
+    e.slideSide = world.random.next() < 0.5 ? -1 : 1;
+    e.rocketGone = false;
+    world.emit('rivalSlide', { rival: e, text: shrikeIntent(e) });
+    return;
+  }
+  e.slide += dt;
+  // The body swings; the flight path does not. Her back is turned to you, so all of her is seen.
+  const swung = smooth(0, 0.45, e.slide) * (1 - smooth(SLIDE.seconds - 0.5, SLIDE.seconds, e.slide));
+  const nose = normalize(rotateAbout(e.fwd, [0, 1, 0], e.slideSide * swung * 1.8));
+  const toJet = normalize(sub(world.jet.pos, e.pos));
+  const tilt = add([0, 1, 0], scale(toJet, swung * 0.95));
+  const right = normalize(cross(nose, tilt));
+  e.pose = { fwd: nose, up: cross(right, nose) };
+  if (!e.rocketGone && e.slide > SLIDE.fires && ahead > 30) {
+    e.rocketGone = true;
+    fireRocket(world, e, world.random.range(11, 17) * -e.slideSide);
+  }
+  if (e.slide > SLIDE.seconds) {
+    e.slide = null;
+    e.pose = null;
+    e.untilSlide = SLIDE.every;
+    e.moves.unshift({ at: world.time, text: 'SLID ROUND AND FIRED' });
+    e.moves.length = Math.min(e.moves.length, 3);
+  }
+}
 
 function begin(e, world, move) {
   if (e.move !== move) {
@@ -88,7 +126,9 @@ function goalFor(e, world) {
   const jet = world.jet;
   const prize = e.prize ?? jet;
   // Between the towers she weaves down the middle of the street, and only there.
-  if (e.move === 'lead') return [e.run.x + Math.sin(world.time * 1.15 - 3.3) * 18, AVENUE.y + 9 + Math.sin(world.time * 0.7) * 7, e.pos[2] + e.run.dir * 170];
+  // Sliding, she sinks to the Kestrel's own height to look the pilot in the eye.
+  const high = e.slide === null ? 9 + Math.sin(world.time * 0.7) * 7 : -16;
+  if (e.move === 'lead') return [e.run.x + Math.sin(world.time * 1.15 - 3.3) * 18, AVENUE.y + high, e.pos[2] + e.run.dir * 170];
   if (e.move === 'thread') return [e.run.x, AVENUE.y + 30, mouthOf(e.run) - e.run.dir * GATE];
   // She is reckless, not suicidal: closing head-on she pulls up and over the canopy.
   const apart = sub(jet.pos, e.pos);
@@ -146,10 +186,11 @@ function flyShrike(e, world, dt) {
     e.fired = true;
     launchMissile(world, e, 'SHRIKE');
   }
+  stepSlide(e, world, dt);
   const move = SHRIKE_MOVES[e.move];
   // Down the avenue she taunts: never far enough ahead to lose you, never close enough to ram.
   const ahead = (e.pos[2] - world.jet.pos[2]) * e.run.dir;
-  const speed = e.move === 'lead' ? clamp(world.jet.speed + (78 - ahead) * 0.7, 92, 165) : move.speed;
+  const speed = e.move === 'lead' ? clamp(world.jet.speed + ((e.slide === null ? 78 : SLIDE.gap) - ahead) * 0.9, 84, 165) : move.speed;
   steer(e, goalFor(e, world), dt, speed, e.move === 'break' ? 1.7 : e.move === 'thread' ? 1.25 : ENEMY_TYPES.shrike.turn);
   if (e.move !== 'lead') stayClear(e, world, 22);
   // She flies over the harbour and the city, never far out of it.

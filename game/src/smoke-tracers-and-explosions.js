@@ -239,7 +239,7 @@ export function createEffects() {
     }
     for (const e of world.enemies) {
       const trail = ENGINE_TRAILS[e.type];
-      if (trail && e.hp > 0 && !e.mount) layTrail(`s${e.id}`, along(e.pos, e.fwd, -trail.back), trail.width, trail.colour, trail.life, false);
+      if (trail && e.hp > 0 && !e.mount) layTrail(`s${e.id}`, along(e.pos, (e.pose ?? e).fwd, -trail.back), trail.width, trail.colour, trail.life, false);
       // Shrike's smoke streams up and thin, so it marks her without hiding her.
       if (e.hp < e.maxHp * 0.45 && e.hp > 0 && Math.random() < 0.3) {
         if (e.type === 'shrike') puff(along(e.pos, e.fwd, -8), [spread(4)[0], 16, 0], 0.9, 2.2, 0.7, [0.4, 0.34, 0.44], KIND.puff, 0.7);
@@ -302,7 +302,8 @@ export function createEffects() {
       const hold = Math.max(1, distance(e.pos, view.pos) / 420);
       for (const [at, colour, size, blinks] of RUNNING_LIGHTS[e.part ?? e.type] ?? []) {
         if (blinks && (time * 1.6 + e.id * 0.31) % 1 > 0.45) continue;
-        billboard(glow, view, fromLocal(e.pos, e.fwd, e.up, scale(at, e.size)), size * hold, colour, 0.8, KIND.glow);
+        const { fwd, up } = e.pose ?? e;
+        billboard(glow, view, fromLocal(e.pos, fwd, up, scale(at, e.size)), size * hold, colour, 0.8, KIND.glow);
       }
       if (e.type !== 'airship' || e.part) continue;
       // The Tollkeeper rakes the streets below with three lamps.
@@ -356,7 +357,7 @@ export function createEffects() {
     const wreckAway = world.wreck ? distance(world.crash.pos, view.pos) : 0;
     for (const b of [...bits].sort((p, q) => far(p) - far(q))) {
       if (far(b) > -900 && b.size > 3 && !wreckAway) continue;
-      const near = wreckAway && !b.drop ? smooth(0.5, 0.78, Math.sqrt(-far(b)) / wreckAway) : 1;
+      const near = wreckAway ? (b.drop ? 1 : smooth(0.5, 0.78, Math.sqrt(-far(b)) / wreckAway)) : smooth(16, 60, Math.sqrt(-far(b)));
       if (near <= 0.01) continue;
       if (b.kind === KIND.streak) {
         streak(glow, view, along(b.pos, b.velocity, -0.045), b.pos, b.size * 0.5, b.size, b.colour, Math.min(1, (b.life / b.full) * 2), KIND.streak);
