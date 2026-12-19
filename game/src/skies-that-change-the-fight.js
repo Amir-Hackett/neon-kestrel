@@ -61,6 +61,26 @@ function stepNight(world, dt) {
   if (sky.lit) sky.litSeconds += dt;
 }
 
+/** Where the bolt itself comes down: somewhere ahead of the jet, from the cloud to the city, with one fork. */
+function forkedBolt(sky, jet) {
+  const dice = createRandom(Math.round(sky.untilFlash * 1e4));
+  const a = Math.atan2(jet.fwd[0], -jet.fwd[2]) + dice.range(0.16, 0.25) * (dice.next() < 0.5 ? -1 : 1);
+  const far = dice.range(1500, 2100);
+  const foot = [jet.pos[0] + Math.sin(a) * far, 0, jet.pos[2] - Math.cos(a) * far];
+  const aside = [Math.cos(a), 0, Math.sin(a)];
+  const strand = (from, top, steps, wild) => {
+    let off = from;
+    return Array.from({ length: steps + 1 }, (_, i) => {
+      if (i) off += dice.range(-wild, wild);
+      return [foot[0] + aside[0] * off, top * (1 - i / steps), foot[2] + aside[2] * off];
+    });
+  };
+  const trunk = strand(0, 1500, 13, 95);
+  const split = trunk[5];
+  const branch = strand(dot(sub(split, foot), aside), split[1], 8, 130).slice(0, 7);
+  return [trunk, branch];
+}
+
 function stepStorm(world, dt) {
   const { sky, jet } = world;
   const { random } = sky;
@@ -69,6 +89,7 @@ function stepStorm(world, dt) {
   if (sky.untilFlash <= 0) {
     sky.flash = 1;
     sky.untilFlash = FLASH.seconds + random.range(...FLASH.gap);
+    sky.bolt = forkedBolt(sky, jet);
     world.emit('lightning', { pos: jet.pos });
   }
   sky.untilGust -= dt;

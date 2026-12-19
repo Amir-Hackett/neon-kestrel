@@ -5,6 +5,8 @@ import { STRIP } from './city-of-port-vesper.js';
 import { nextMoves } from './next-moves-in-plain-words.js';
 import { WEAPONS, incoming, leadPoint } from './weapons-cannon-darts-net-flares.js';
 import { shrikeIntent } from './shrike-the-rival-ace.js';
+import { onFinal, pathLamps } from './landings-and-crashes-that-read.js';
+import { landingChoice } from './fuel-and-damage-decisions.js';
 import { fogHides, skyNews } from './skies-that-change-the-fight.js';
 import { approachRings, coverNow, timeLeft, wantsToLand } from './one-sortie-from-launch-to-verdict.js';
 import { CAST, drawPortrait } from './crew-portraits-in-ink.js';
@@ -231,6 +233,8 @@ function pin(g, desk, p, text, colour, rim = 10) {
 function drawMarkers(g, viewProj, w, world, desk) {
   const jet = world.jet;
   if (wantsToLand(world)) {
+    // Close in, the strip needs no label: it fills the glass.
+    if (onFinal(jet) && distance([STRIP.x, STRIP.y, STRIP.z], jet.pos) < 560) return;
     const strip = [STRIP.x, STRIP.y + 4, STRIP.z];
     const p = project(viewProj, strip, w);
     if (p && p.x > 60 && p.x < w - 60 && p.y > 60 && p.y < 640) pin(g, desk, p, `A RUNWAY AHEAD  ${distanceText(distance(strip, jet.pos))}`, LIT.green, clamp(26000 / p.far, 14, 80));
@@ -325,6 +329,51 @@ function drawRadio(g, line, time, y) {
   drawPortrait(g, line.who, 20, y + 6, 84, time, text.length < line.text.length);
   inkText(g, cast.name, 116, y + 27, 21, cast.colour);
   shown.forEach((t, i) => inkText(g, t, 116, y + 51 + i * 23, 19, LIT.cream, 'left', TYPE.body, 3));
+}
+
+const FINAL = { x: 14, w: 350 };
+
+/**
+ * On final the left of the glass holds only the approach: how the path looks, in one big word under the
+ * strip's four lamps, then land or go round with the price of each. The middle belongs to the strip.
+ */
+function drawFinal(g, world, y) {
+  const { x, w } = FINAL;
+  const { whites, words, good } = pathLamps(world.jet);
+  const colour = good ? LIT.green : LIT.amber;
+  panel(g, x, y, w, 108, colour);
+  for (let k = 0; k < 4; k += 1) {
+    g.beginPath();
+    g.arc(x + 32 + k * 34, y + 28, 12, 0, Math.PI * 2);
+    g.fillStyle = k < whites ? '#ffffff' : LIT.red;
+    g.fill();
+    g.strokeStyle = INK;
+    g.lineWidth = 3;
+    g.stroke();
+  }
+  inkText(g, `${Math.ceil(timeLeft(world))}s`, x + w - 18, y + 38, 28, LIT.amber, 'right');
+  g.font = `52px ${TYPE.head}`;
+  inkText(g, words, x + 16, y + 94, Math.min(52, (52 * (w - 34)) / g.measureText(words).width), colour);
+  const rows = landingChoice(world.condition);
+  panel(g, x, y + 120, w, 92, LIT.green);
+  rows.forEach(([text, tone], i) => {
+    g.font = `34px ${TYPE.head}`;
+    inkText(g, text, x + 18, y + 158 + i * 40, Math.min(i ? 30 : 38, (34 * (w - 36)) / g.measureText(text).width), TONES[tone]);
+  });
+  const news = skyNews(world);
+  if (news) inkText(g, news[0], x + 4, y + 244, 26, TONES[news[1]]);
+}
+
+/** On final the rival shrinks to her name and hull: the strip needs that corner of the glass. */
+function drawRivalSmall(g, w, rival, y) {
+  if (!rival || rival.hp <= 0) return;
+  const x = w - 222;
+  panel(g, x, y, 208, 46, CAST.shrike.colour);
+  inkText(g, 'SHRIKE', x + 14, y + 32, 24, CAST.shrike.colour);
+  g.fillStyle = INK;
+  g.fillRect(x + 92, y + 15, 102, 15);
+  g.fillStyle = CAST.shrike.colour;
+  g.fillRect(x + 95, y + 18, 96 * clamp(rival.hp / rival.maxHp, 0, 1), 9);
 }
 
 /** The rival: face, hull, what she is about to do, and the last things she did. */
@@ -425,12 +474,13 @@ export function drawTotals(g, mid, y, wanted, totals) {
 /** Draw the whole glass over a frame that was just rendered. */
 export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, demo }) {
   const top = demo ? 104 : 10;
+  const final = world.phase === 'flying' && wantsToLand(world) && onFinal(world.jet);
   if (world.phase === 'flying') {
     const desk = createLabelDesk(w);
     reserveTheGlass(desk, viewProj, w, world, top, radioLine);
     // In a close fight the ladder's bars are only clutter across the enemy: the nose mark stays.
     const foe = world.lock.target;
-    const numbers = drawLadder(g, viewProj, w, world.jet, foe && distance(foe.pos, world.jet.pos) < 260);
+    const numbers = drawLadder(g, viewProj, w, world.jet, final || (foe && distance(foe.pos, world.jet.pos) < 260));
     drawWardBars(g, viewProj, w, world);
     // In order of what matters: what is about to kill you, the target, then where to go.
     if (world.dive.pullUp) drawWarnings(g, w, world, time, desk, top);
@@ -442,8 +492,11 @@ export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, d
   if (world.phase !== 'crashing' && world.phase !== 'over') {
     instruments.draw(g, w, world);
     instruments.drawHeading(g, w / 2, top, world.jet);
-    const below = drawObjective(g, world, top + 152);
-    drawNextMoves(g, world, Math.max(top + MOVES_PANEL.down, below));
+    if (final) drawFinal(g, world, top + 114);
+    else {
+      const below = drawObjective(g, world, top + 152);
+      drawNextMoves(g, world, Math.max(top + MOVES_PANEL.down, below));
+    }
     drawAmmo(g, w, world, !demo);
   }
   if (world.phase === 'deck') {
@@ -455,7 +508,10 @@ export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, d
     inkText(g, world.crash.reason, w / 2, 240, 32, LIT.cream, 'center');
   }
   drawRadio(g, radioLine, time, top);
-  if (world.phase === 'flying') drawRival(g, w, world.rival, time, top);
+  if (world.phase === 'flying') {
+    if (final) drawRivalSmall(g, w, world.rival, top);
+    else drawRival(g, w, world.rival, time, top);
+  }
   if (demo) drawDemoBanner(g, w, demo.hook, demo.totals);
 }
 

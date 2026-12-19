@@ -37,6 +37,24 @@ export function approachAdvice(body) {
   return 'ON THE GLIDE: HOLD IT';
 }
 
+/** Lined up, wheels down and close in: the last stretch, where it is land or go round. */
+export function onFinal(body) {
+  const n = approachNumbers(body);
+  return n.near && n.linedUp && body.gearDown && n.ahead > 0 && n.ahead < 1300 && Math.abs(n.aside) < 90;
+}
+
+/**
+ * The four lamps beside a strip, as the pilot sees them: two white and two red is on the path, more
+ * white is high, more red is low. Returns the lamps, the words for them, and whether to hold it there.
+ */
+export function pathLamps(body) {
+  const n = approachNumbers(body);
+  const steps = clamp(Math.round(n.aboveSlope / 11), -2, 2);
+  const off = Math.abs(n.aside) > 16;
+  const words = off ? ((n.aside > 0) === body.fwd[0] < 0 ? 'COME RIGHT' : 'COME LEFT') : steps === 0 ? (body.speed > LANDING.fastest ? 'ON THE PATH, TOO FAST' : 'ON THE PATH') : steps > 0 ? 'HIGH: EASE DOWN' : 'LOW: THROTTLE UP';
+  return { whites: 2 + steps, words, good: words === 'ON THE PATH' };
+}
+
 /** Wheels meet the roof: is it a landing, and how good? */
 export function judgeTouchdown(body) {
   const sink = Math.max(0, -body.velocity[1]);

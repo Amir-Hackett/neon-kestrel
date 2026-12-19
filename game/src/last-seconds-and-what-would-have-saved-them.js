@@ -55,5 +55,5 @@ export function latestEscape(world, pirate = null) {
   return null;
 }
 
-/** The line through the air to the wreck: every recorded place, oldest first, ending at the crash. */
+/** The line the results sheet draws through the air: every recorded place, oldest first, ending at the crash. */
 export const pathToTheWreck = (world) => [...(world.lastSeconds ?? []).map((m) => m.jet.pos), [...world.jet.pos]];

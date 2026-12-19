@@ -4,6 +4,7 @@ import { add, along, blend, clamp, cross, distance, dot, ease, mix, normalize, s
 import { firstBlock, solidAt, STRIP } from './city-of-port-vesper.js';
 import { sinceImpact } from './crashes-that-break-the-jet-apart.js';
 import { FLIGHT, rightOf } from './throttle-and-turn-discipline.js';
+import { onFinal } from './landings-and-crashes-that-read.js';
 
 export const CAMERA = { back: 25, high: 9.4, lookAhead: 60, lean: 0.34, fov: 1.04, fastFov: 1.24 };
 
@@ -15,6 +16,7 @@ export function createChaseCamera() {
   let orbit = null;
   let swing = 1;
   let ending = null;
+  let settled = 0;
 
   /** Out of the walls: step toward the jet until the lens is clear. */
   function clearOfWalls(from, toward) {
@@ -44,9 +46,11 @@ export function createChaseCamera() {
     const fast = clamp((jet.speed - FLIGHT.cornerHigh) / 100, 0, 1);
     const back = CAMERA.back + fast * 5;
     const turn = clamp(dot(jet.velocity, right) / 60, -1, 1);
-    const wantPos = add(along(jet.pos, jet.fwd, -back), scale(wantUp, CAMERA.high));
+    // On final it sits back and up, so the strip and the sky over it open out ahead of the jet.
+    settled = mix(settled, onFinal(jet) ? 1 : 0, ease(1.4, dt));
+    const wantPos = add(along(jet.pos, jet.fwd, -back - settled * 6), scale(wantUp, CAMERA.high + settled * 1.2));
     // Looking a little under the nose lifts the jet clear of the instrument panel.
-    const wantAt = add(add(along(jet.pos, jet.fwd, CAMERA.lookAhead), scale(right, turn * 8)), scale(wantUp, -11));
+    const wantAt = add(add(along(jet.pos, jet.fwd, CAMERA.lookAhead), scale(right, turn * 8)), scale(wantUp, -11 + settled * 4.5));
     if (!pos) {
       pos = wantPos;
       up = wantUp;
@@ -134,6 +138,7 @@ export function createChaseCamera() {
     fov = CAMERA.fov;
     orbit = null;
     ending = null;
+    settled = 0;
     swing = 1;
   }
   return { follow, results, reset };

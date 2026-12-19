@@ -5,7 +5,7 @@ import { STRIP, firstBlock, highestRoof } from './city-of-port-vesper.js';
 import { FLIGHT, bankOf, rightOf } from './throttle-and-turn-discipline.js';
 import { isBingo } from './fuel-and-damage-decisions.js';
 import { AVENUE } from './shrike-the-rival-ace.js';
-import { approachNumbers, LANDING } from './landings-and-crashes-that-read.js';
+import { approachNumbers, LANDING, onFinal } from './landings-and-crashes-that-read.js';
 import { incoming, leadPoint, LOCK, WEAPONS } from './weapons-cannon-darts-net-flares.js';
 import { IDLE_CONTROLS } from './one-sortie-from-launch-to-verdict.js';
 
@@ -66,6 +66,8 @@ function flyApproach(world, c, hard = false) {
   const near = out < 900;
   if (near && lined && !jet.gearDown) c.gear = true;
   flyAt(world, c, goal, { low: lined, speed: near ? (hard ? 82 : 71) : 118 });
+  // Lean into the wind before it has moved the jet, and level the wings again over the threshold.
+  if ((world.mustLand || world.missionWon) && out > 90 && onFinal(jet) && Math.abs(jet.pos[2] - STRIP.z) < 12) c.bank = clamp(c.bank - dot(world.sky.gust, rightOf(jet)) * 0.04, -0.25, 0.25);
   if (out < 130 && !hard) {
     // Flare: trade the last of the sink for a soft touch.
     const n = approachNumbers(jet);

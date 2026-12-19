@@ -9,7 +9,7 @@ const MOST = 900;
 /** No puff, flame or flash ever covers more than this share of the distance to it: the screen stays a picture. */
 const WIDEST = 0.2;
 const BEAM = 380;
-const DROPS = 130;
+const DROPS = 230;
 /** The streak each flying pirate drags behind it, in its own colour. */
 const ENGINE_TRAILS = {
   drone: { back: 5, width: 0.8, life: 1.3, colour: [0.82, 1, 0.3, 0.75] },
@@ -285,8 +285,21 @@ export function createEffects() {
       const x = (a - 0.5) * deep * 1.9;
       const y = (0.5 - ((b + time * (1.5 + c * 0.7)) % 1)) * deep * 1.3;
       const p = add(along(along(view.pos, view.fwd, deep), view.right, x), scale(view.top, y));
-      streak(out, view, p, along(p, fall, 2.2 + deep * 0.05), 0.02, 0.03 + deep * 0.0009, [0.66, 0.74, 0.95], 0.34, KIND.streak);
+      streak(out, view, p, along(p, fall, 2.2 + deep * 0.05), 0.03, 0.045 + deep * 0.0013, [0.7, 0.78, 1], 0.5, KIND.streak);
     }
+  }
+
+  /** The lightning itself: a white core in a violet glow, gone before the light it cast has faded. */
+  function drawBolt(out, view, { bolt, flash }) {
+    const bright = smooth(0.12, 0.4, flash);
+    if (!bolt || bright <= 0) return;
+    bolt.forEach((strand, fork) => {
+      for (let i = 0; i + 1 < strand.length; i += 1) {
+        const thin = fork ? 0.55 : 1;
+        streak(out, view, strand[i], strand[i + 1], 80 * thin, 80 * thin, [0.5, 0.4, 1], 0.6 * bright, KIND.beam);
+        streak(out, view, strand[i], strand[i + 1], 17 * thin, 17 * thin, [1, 0.96, 1], bright, KIND.ribbon);
+      }
+    });
   }
 
   /** How much of a searchlight to show: none near the lens, across the jet, or behind the instruments. */
@@ -418,7 +431,10 @@ export function createEffects() {
       const long = lamp.on ? distance(lamp.pos, jet.pos) * 1.25 : hunting ? BEAM * 1.4 : BEAM;
       if (seen > 0.01) streak(glow, view, lamp.pos, along(lamp.pos, d, long), 2, long * 0.075, [0.62, 0.72, 1], (0.10 + night * 0.16 + (hunting ? 0.16 : 0)) * seen, KIND.beam);
     });
-    if (world.sky.id === 'storm') rain(glow, view, jet.velocity, time);
+    if (world.sky.id === 'storm') {
+      rain(glow, view, jet.velocity, time);
+      drawBolt(glow, view, world.sky);
+    }
     if (world.phase !== 'crashing' && world.phase !== 'over') {
       const power = world.condition.fuelOut ? 0 : 0.35 + jet.throttle * 0.4 + (jet.burner ? 0.5 : 0);
       const r = rightOf(jet);

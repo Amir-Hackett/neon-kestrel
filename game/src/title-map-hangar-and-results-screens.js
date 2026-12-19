@@ -1,85 +1,26 @@
-// The screens around the flying: the title over the live city map, mission cards pinned to their
-// districts, the hangar, pause, and the results sheet that says what decided the sortie.
+// The screens around the flying: the title over the live city, the hangar, pause, and the results sheet
+// that says what decided the sortie. The mission board has a file of its own.
 import { add, clamp } from './vector-math.js';
 import { DISTRICTS, LANDMARKS, STRIP, districtById } from './city-of-port-vesper.js';
-import { MEDAL_COUNT, MISSIONS, SORTIES, medalsEarned, skiesOver, sortieKey } from './missions-with-different-goals.js';
-import { SKIES, medalsUnder, skyCard } from './skies-that-change-the-fight.js';
-import { ENEMY_TYPES } from './pirates-and-their-minds.js';
-import { WEAPONS } from './weapons-cannon-darts-net-flares.js';
+import { MISSIONS, medalsEarned } from './missions-with-different-goals.js';
+import { SKIES, medalsUnder } from './skies-that-change-the-fight.js';
 import { fuelShare } from './fuel-and-damage-decisions.js';
 import { FLIGHT, tightestTurn, toKmh, turnDiscipline } from './throttle-and-turn-discipline.js';
 import { LANDING } from './landings-and-crashes-that-read.js';
 import { KEY_CARD } from './controls-that-answer-at-every-speed.js';
-import { UPGRADES, MOST_LEVELS, canBuy, costOf, isOpen, medalsHeld } from './hangar-upgrades-between-missions.js';
+import { UPGRADES, MOST_LEVELS, canBuy, costOf, isOpen } from './hangar-upgrades-between-missions.js';
+import { HOOK, NAME, TOTALS } from './name-hook-and-counted-totals.js';
+import { button, drawMedal } from './buttons-and-medals.js';
+import { GOALS, drawPictogram } from './pictograms-for-goals-skies-and-upgrades.js';
 import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
 import { drawTotals, panel, project, wrapText } from './lock-brackets-and-rival-panel.js';
 import { drawNewspaper } from './newspaper-headlines-after-each-mission.js';
 
-export const NAME = 'NEON KESTREL';
-export const HOOK = 'THE CITY IS THE BATTLEFIELD: EVERY TOWER IS COVER, ONE ROOFTOP IS HOME';
-
-/** Counted from the tables that define them, so the strip cannot drift from the game. */
-export const TOTALS = [
-  [SORTIES.length, 'SORTIES, EVERY ONE FLOWN TO A WIN'], [Object.keys(ENEMY_TYPES).length, 'ENEMY TYPES'],
-  [Object.keys(WEAPONS).length, 'WEAPONS'], [MEDAL_COUNT, 'MEDALS'], [UPGRADES.length, 'UPGRADES'],
-];
-
-const PIN_SPOTS = {
+/** Where each mission is pinned to the live city. */
+export const PIN_SPOTS = {
   firstlight: [1500, 130, -1700], docks: [-520, 60, 1300], blimp: [1355, 60, -350], tram: [-95, 215, 655], mercy: [430, 180, -120],
   deadair: LANDMARKS.mast.map((v, i) => (i === 1 ? 190 : v)), alive: [-320, 320, -620], duel: [-1980, 100, 900], hotroof: [STRIP.x - 60, STRIP.y, STRIP.z], tollkeeper: [-1750, 200, 340],
 };
-
-/** Buttons drawn this frame, so a click can find the one under it. */
-export function createButtons() {
-  let list = [];
-  return {
-    clear() {
-      list = [];
-    },
-    add(x, y, w, h, action) {
-      list.push({ x, y, w, h, action });
-    },
-    at: (x, y) => [...list].reverse().find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)?.action ?? null,
-  };
-}
-
-function button(g, ui, x, y, w, h, text, action, { hot = false, off = false, size = 26 } = {}) {
-  const over = ui.pointer[0] >= x && ui.pointer[0] <= x + w && ui.pointer[1] >= y && ui.pointer[1] <= y + h;
-  g.beginPath();
-  g.moveTo(x, y);
-  g.lineTo(x + w - 12, y);
-  g.lineTo(x + w, y + 12);
-  g.lineTo(x + w, y + h);
-  g.lineTo(x + 12, y + h);
-  g.lineTo(x, y + h - 12);
-  g.closePath();
-  g.fillStyle = off ? '#2b2a38' : hot ? (over ? '#ffa24d' : '#e8701e') : over ? '#3a5570' : '#26384c';
-  g.fill();
-  g.strokeStyle = INK;
-  g.lineWidth = 5;
-  g.stroke();
-  g.strokeStyle = off ? '#55566a' : LIT.cream;
-  g.lineWidth = 2;
-  g.stroke();
-  inkText(g, text, x + w / 2, y + h / 2 + size * 0.37, size, off ? '#8a8ba0' : '#ffffff', 'center');
-  if (!off) ui.buttons.add(x, y, w, h, action);
-}
-
-function drawMedal(g, x, y, r, earned, index) {
-  const gold = ['#ffc93d', '#dfe6f2', '#e08a4a'][index];
-  g.beginPath();
-  for (let k = 0; k < 10; k += 1) {
-    const a = -Math.PI / 2 + (k * Math.PI) / 5;
-    const d = k % 2 ? r * 0.52 : r;
-    g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * d, y + Math.sin(a) * d);
-  }
-  g.closePath();
-  g.fillStyle = earned ? gold : '#2d2b3a';
-  g.fill();
-  g.strokeStyle = earned ? INK : '#6a687c';
-  g.lineWidth = Math.max(2, r * 0.14);
-  g.stroke();
-}
 
 /** District names and mission pins, kept inside `room` so nothing on the glass covers them. */
 function drawPins(g, w, viewProj, book, selected, ui, room) {
@@ -110,7 +51,7 @@ function drawPins(g, w, viewProj, book, selected, ui, room) {
     g.lineWidth = 6;
     g.stroke();
     g.fill();
-    inkText(g, String(i + 1), p.x, y + r * 0.38, r * 1.1, '#ffffff', 'center', TYPE.head, 5);
+    drawPictogram(g, GOALS, m.id, p.x, y, r * 0.8, INK);
     ui.buttons.add(p.x - 28, y - 28, 56, 70, `pick:${i}`);
   });
 }
@@ -143,70 +84,6 @@ export function drawTitle(g, w, viewProj, book, ui, time) {
   button(g, ui, w / 2 - 390, 722, 300, 56, 'ENTER: CITY MAP', 'map', { hot: Math.sin(time * 4) > -0.6, size: 28 });
   button(g, ui, w / 2 - 74, 722, 290, 56, 'V: WATCH A SORTIE', 'demo', { size: 26 });
   button(g, ui, w / 2 + 232, 722, 160, 56, 'H: HANGAR', 'hangar', { size: 26 });
-}
-
-const CARD = { w: 430, y: 92, h: 606 };
-
-/** A row of buttons, one for each sky this mission can be flown under; a star marks a sky already beaten. */
-function drawSkies(g, x, y, wide, m, sky, book, ui) {
-  const list = skiesOver(m);
-  const each = (wide - (list.length - 1) * 8) / list.length;
-  list.forEach((id, i) => {
-    const left = x + i * (each + 8);
-    const on = id === sky;
-    g.fillStyle = on ? SKIES[id].colour : '#1d1a2b';
-    g.fillRect(left, y, each, 36);
-    g.strokeStyle = on ? '#ffffff' : SKIES[id].colour;
-    g.lineWidth = on ? 3 : 2;
-    g.strokeRect(left, y, each, 36);
-    const beaten = book.medals[sortieKey(m.id, id)]?.[0] ? ' ★' : '';
-    inkText(g, SKIES[id].short + beaten, left + each / 2, y + 26, 22, on ? '#ffffff' : SKIES[id].colour, 'center');
-    ui.buttons.add(left, y, each, 36, `sky:${id}`);
-  });
-}
-
-/** The mission card: goal, threats, the sky to fly it under and what that changes, its medals, the crew's advice. */
-export function drawMap(g, w, viewProj, book, ui, selected, sky) {
-  drawPins(g, w, viewProj, book, selected, ui, { top: 120, bottom: 700, right: w - CARD.w - 30 });
-  inkText(g, 'PORT VESPER: CHOOSE A SORTIE', 28, 56, 44, LIT.cream);
-  inkText(g, `CREDITS ${book.credits}    MEDALS ${medalsHeld(book)} OF ${MEDAL_COUNT}`, 30, 88, 24, LIT.amber);
-  const m = MISSIONS[selected];
-  const d = districtById(m.district);
-  const open = isOpen(book, selected);
-  const x = w - CARD.w - 22;
-  panel(g, x, CARD.y, CARD.w, CARD.h, d.colour);
-  let y = CARD.y + 46;
-  inkText(g, `${selected + 1}. ${m.title}`, x + 20, y, Math.min(38, 700 / m.title.length + 8), '#ffffff');
-  y += 32;
-  inkText(g, `DISTRICT: ${d.name}`, x + 20, y, 22, d.colour);
-  inkText(g, '★'.repeat(m.stars), x + CARD.w - 20, y, 22, LIT.amber, 'right');
-  const section = (label, text, colour) => {
-    y += 34;
-    inkText(g, label, x + 20, y, 20, colour);
-    for (const t of wrapText(g, text, CARD.w - 44, 20)) {
-      y += 25;
-      inkText(g, t, x + 20, y, 20, LIT.cream, 'left', TYPE.body, 3);
-    }
-  };
-  section('GOAL', m.goal, LIT.green);
-  section('THREATS', m.threats, LIT.red);
-  drawSkies(g, x + 20, y + 16, CARD.w - 40, m, sky, book, ui);
-  y += 50;
-  // At dusk the advice is about the mission; under any other sky it is about what the sky changes.
-  if (sky === 'clear') section('TALLY SAYS', m.coach, LIT.amber);
-  else section(SKIES[sky].name, skyCard(m, sky), SKIES[sky].colour);
-  y += 8;
-  const key = sortieKey(m.id, sky);
-  medalsUnder(m, sky).forEach((medal, i) => {
-    y += 30;
-    drawMedal(g, x + 34, y - 8, 13, book.medals[key]?.[i], i);
-    inkText(g, medal.name, x + 58, y, 20, LIT.cream);
-  });
-  if (book.best[key]) inkText(g, `BEST ${book.best[key]}`, x + CARD.w - 20, y, 22, LIT.teal, 'right');
-  button(g, ui, x + 20, CARD.y + CARD.h - 76, CARD.w - 40, 58, open ? 'ENTER: LAUNCH' : 'WIN ANOTHER SORTIE TO OPEN', 'launch', { hot: true, off: !open, size: 28 });
-  button(g, ui, 28, 726, 170, 50, 'H: HANGAR', 'hangar');
-  button(g, ui, 214, 726, 170, 50, 'ESC: TITLE', 'title');
-  inkText(g, 'LEFT / RIGHT: SORTIE    UP / DOWN: SKY', 404, 760, 22, LIT.cream);
 }
 
 export function drawHangar(g, w, book, ui, selected) {

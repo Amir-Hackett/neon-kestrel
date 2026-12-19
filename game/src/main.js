@@ -14,7 +14,10 @@ import { createControls } from './controls-that-answer-at-every-speed.js';
 import { createChaseCamera, mapCamera } from './camera-that-never-fights-the-pilot.js';
 import { createRadio } from './radio-chatter-that-matters.js';
 import { buyUpgrade, isOpen, logSortie, openLogbook, UPGRADES } from './hangar-upgrades-between-missions.js';
-import { HOOK, TOTALS, createButtons, drawHangar, drawMap, drawPause, drawResults, drawTitle } from './title-map-hangar-and-results-screens.js';
+import { HOOK, TOTALS } from './name-hook-and-counted-totals.js';
+import { createButtons } from './buttons-and-medals.js';
+import { drawMissionBoard } from './mission-board-with-map-skies-and-hangar.js';
+import { PIN_SPOTS, drawHangar, drawPause, drawResults, drawTitle } from './title-map-hangar-and-results-screens.js';
 import { airOf, buildAllModels, hangarView, placeKestrel, sceneItems, showpiece, sunAt } from './scene-from-the-sortie.js';
 import { createRenderer } from './webgl-cel-renderer.js';
 import { createEffects } from './smoke-tracers-and-explosions.js';
@@ -133,6 +136,9 @@ function act(action) {
     pickMission(Number(index));
     if (again) ACTIONS.launch();
     else show('map');
+  } else if (name === 'shelf') {
+    game.upgrade = Number(index);
+    show('hangar');
   } else if (name === 'sky') game.sky = index;
   else if (name === 'buy') buyUpgrade(book, UPGRADES[Number(index)]);
   else ACTIONS[name]?.();
@@ -230,7 +236,7 @@ function paint() {
   ui.buttons.clear();
   ui.pointer = toGlass(...controls.pointer());
   if (game.screen === 'title') drawTitle(g, w, viewProj, book, ui, game.time);
-  else if (game.screen === 'map') drawMap(g, w, viewProj, book, ui, game.selected, game.sky);
+  else if (game.screen === 'map') drawMissionBoard(g, w, viewProj, PIN_SPOTS, book, ui, game.selected, game.sky);
   else if (game.screen === 'hangar') drawHangar(g, w, book, ui, game.upgrade);
   else if (game.screen === 'results') drawResults(g, w, game.world, ui, game.pay, viewProj);
   else {

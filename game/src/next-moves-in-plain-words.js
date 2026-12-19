@@ -3,11 +3,11 @@
 import { along, distance, dot, normalize, sub } from './vector-math.js';
 import { firstBlock, solidAt } from './city-of-port-vesper.js';
 import { stepFlight } from './throttle-and-turn-discipline.js';
-import { handlingLeft, previewDecision } from './fuel-and-damage-decisions.js';
+import { handlingLeft, landingChoice, previewDecision } from './fuel-and-damage-decisions.js';
 import { LOCK, flyMissile, incoming, previewShot, velocityOf } from './weapons-cannon-darts-net-flares.js';
 import { towersHide } from './skies-that-change-the-fight.js';
 import { imagine } from './pirates-and-their-minds.js';
-import { approachAdvice } from './landings-and-crashes-that-read.js';
+import { approachAdvice, onFinal } from './landings-and-crashes-that-read.js';
 import { wantsToLand } from './one-sortie-from-launch-to-verdict.js';
 
 const LOOK_AHEAD = 2.6;
@@ -144,8 +144,12 @@ export function nextMoves(world) {
   if (ready) rows.push(shot[0]);
   rows.push(...hunted(world));
   if (!landing && !rows.some(([text]) => text.startsWith('HOLD COURSE')) && threadsTheRing(world)) rows.push(['HOLD COURSE: THROUGH THE RING', 'good']);
-  if (advice) rows.push([advice, 'good']);
-  if (decision) rows.push([decision, 'wait']);
+  // On final the glass itself says how the approach goes; here is what to do with it.
+  if (onFinal(world.jet) && !world.condition.fuelOut) rows.push(...landingChoice(world.condition));
+  else {
+    if (advice) rows.push([advice, 'good']);
+    if (decision) rows.push([decision, 'wait']);
+  }
   if (world.missionWon) rows.push(['ENTER: END HERE, NO LANDING BONUS', 'wait']);
   if (!ready && !landing) rows.push(...shot);
   return rows.slice(0, 3);
