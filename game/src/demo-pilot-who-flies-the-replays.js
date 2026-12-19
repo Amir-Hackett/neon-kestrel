@@ -97,7 +97,7 @@ function hunt(world, c, target, { shoot = true, overRoofs = false } = {}) {
   const behind = dot(normalize(sub(target.pos, jet.pos)), jet.fwd) < 0.2;
   const slow = target.halfLength || (target.speed ?? 0) < 40;
   const still = target.type === 'dish' || target.type === 'flak' || target.type === 'tug' || target.mount;
-  if ((far < 260 && behind) || far < (target.mount ? 270 : still ? 190 : 80)) {
+  if ((far < 260 && behind) || far < (target.mount ? 300 : still ? 190 : 80)) {
     world.extend = world.time + (still ? 3.4 : 2.4);
     world.breakTo = add(along(jet.pos, rightOf(jet), still ? 420 : 0), [jet.fwd[0] * 300, target.mount ? 150 : 60, jet.fwd[2] * 300]);
     if (target.mount) {
@@ -125,11 +125,12 @@ function netIt(world, c, target, reach = 380, overRoofs = false) {
 
 const nearest = (world, test) => world.enemies.filter((e) => e.hp > 0 && test(e)).sort((a, b) => distance(a.pos, world.jet.pos) - distance(b.pos, world.jet.pos))[0];
 const holdTarget = (world, c, target) => {
-  if (world.lock.target !== target && world.tick % 10 === 0) c.cycle = true;
+  if (world.lock.target !== target && world.tick % 3 === 0) c.cycle = true;
 };
 
-/** Between the walls of the Glass Mile's main street, heading for the bridge. */
-const inTheAvenue = (jet) => jet.pos[2] > AVENUE.from - 140 && jet.pos[2] < AVENUE.to + 40 && Math.abs(jet.pos[0] - AVENUE.x) < 62 && jet.pos[1] < 260 && jet.fwd[2] > 0.3;
+/** Between the walls of the street Shrike is running, or lined up on its mouth, and going her way. */
+const inTheStreet = (jet, run) => jet.pos[2] > AVENUE.from - 240 && jet.pos[2] < AVENUE.to + 240 && (farEnd(run) - jet.pos[2]) * run.dir > -40 && Math.abs(jet.pos[0] - run.x) < 40 && jet.pos[1] < 260 && jet.fwd[2] * run.dir > 0.8;
+const farEnd = (run) => (run.dir > 0 ? AVENUE.to : AVENUE.from);
 
 const plans = {
   firstlight(world, c) {
@@ -159,10 +160,44 @@ const plans = {
     return netIt(world, c, prey, 300, true);
   },
   tollkeeper(world, c) {
-    const part = nearest(world, (e) => e.part === 'engine') ?? (world.vault.hp > 0 ? world.vault : null);
+    // Her escorts first, whenever one is near: nobody lines up an engine with a gunner across the nose.
+    const escort = nearest(world, (e) => e.type === 'glider' && distance(e.pos, world.jet.pos) < 620);
+    if (escort && distance(world.jet.pos, world.ship.pos) > 330) {
+      holdTarget(world, c, escort);
+      return hunt(world, c, escort, { overRoofs: true });
+    }
+    // Engines, then the aft gun deck (it shields the vault from astern), then the vault.
+    if (!(world.quarry?.hp > 0)) world.quarry = nearest(world, (e) => e.part === 'engine') ?? nearest(world, (e) => e.part === 'gun' && e.offset[2] > 0) ?? (world.vault.hp > 0 ? world.vault : null);
+    const part = world.quarry;
     if (!part) return undefined;
+    const belly = part.part !== 'engine';
     holdTarget(world, c, part);
-    return hunt(world, c, part);
+    // Line up astern, fly the lane along her flank, shoot on the way in, pass alongside, go round again.
+    const { jet, ship } = world;
+    const beam = rightOf(ship);
+    const side = belly ?-Math.sign(beam[0] || 1) : Math.sign(part.offset[0]);
+    const rel = sub(jet.pos, ship.pos);
+    const aft = -dot(rel, ship.fwd);
+    const abeam = dot(rel, beam) * side;
+    const lane = (back, out, lift) => add(along(along(part.pos, ship.fwd, -back), beam, side * out), [0, lift, 0]);
+    const partAft = -dot(sub(part.pos, ship.pos), ship.fwd);
+    const inLane = abeam > 70 && abeam < 420 && aft > partAft - 40 && dot(jet.fwd, ship.fwd) > 0.75;
+    if (inLane) {
+      if (distance(jet.pos, part.pos) > (belly ? 310 : 250)) {
+        flyAt(world, c, leadPoint(jet.pos, part, WEAPONS.cannon.speed), { low: true, speed: 104 });
+        return shootAt(world, c, part);
+      }
+      return flyAt(world, c, lane(-260, belly ? 420 : 90, 10), { low: true, speed: 130 });
+    }
+    // Alongside with nothing left to shoot on this flank: out and up on this side before crossing over.
+    const mine = dot(rel, beam);
+    if (Math.abs(mine) < 260 && Math.abs(aft) < 420 && rel[1] < 190) return flyAt(world, c, add(along(along(jet.pos, beam, (mine < 0 ? -1 : 1) * 420), ship.fwd, 260), [0, 190, 0]), { speed: 140 });
+    // Past her: carry on clear of her bow, then swing wide and come back with a long run-in astern.
+    if (aft > 880) world.runIn = true;
+    if (aft < 200) world.runIn = false;
+    if (world.runIn && aft > 480) return flyAt(world, c, lane(480, belly ? 290 : 130, belly ? -10 : 30), { speed: 150 });
+    const wide = abeam > 330 || jet.pos[1] > ship.pos[1] + 190;
+    return flyAt(world, c, wide ? lane(1150, 480, 90) : lane(-700, 620, 130), { speed: 165 });
   },
   mercy(world, c) {
     const raider = world.enemies.filter((e) => e.hp > 0).sort((a, b) => distance(a.pos, world.medic.pos) - distance(b.pos, world.medic.pos))[0];
@@ -182,17 +217,27 @@ const plans = {
   },
   duel(world, c) {
     const { jet, rival } = world;
-    if (inTheAvenue(jet)) {
+    if (inTheStreet(jet, world.street ?? rival.run)) {
       // Down the street behind her: hold the middle, drift toward her line, shoot when it is there.
+      const run = (world.street ??= { ...rival.run });
       const far = distance(rival.pos, jet.pos);
-      const x = AVENUE.x + clamp(rival.pos[0] - AVENUE.x, -16, 16);
+      const x = run.x + clamp(rival.pos[0] - run.x, -16, 16);
       holdTarget(world, c, rival);
-      flyAt(world, c, [x, AVENUE.y + 4, jet.pos[2] + 60], { low: true, speed: far > 190 ? 150 : 116 });
+      flyAt(world, c, [x, AVENUE.y + 4, jet.pos[2] + run.dir * 60], { low: true, speed: far > 190 ? 150 : 116 });
       shootAt(world, c, rival);
       c.fire = c.fire && (world.time + 1.5) % 2.4 < 0.45;
       return undefined;
     }
+    world.street = null;
     holdTarget(world, c, rival);
+    if (rival.move === 'thread' || rival.move === 'lead') {
+      // She is going back in: line up on the mouth of her street while it is still ahead, else chase over the roofs.
+      const { x, dir } = rival.run;
+      const mouth = dir > 0 ? AVENUE.from : AVENUE.to;
+      const short = (mouth - jet.pos[2]) * dir;
+      if (short > 120) return flyAt(world, c, [x, AVENUE.y + 30, short > 420 ? mouth - dir * 330 : mouth], { low: short < 420 && Math.abs(jet.pos[0] - x) < 60, speed: 140 });
+      return hunt(world, c, rival, { overRoofs: true });
+    }
     return hunt(world, c, rival);
   },
   hunter(world, c) {
@@ -210,7 +255,7 @@ function needsTheRooftop(world) {
   const { condition, loadout, mission } = world;
   if (world.missionWon || world.mustLand) return false;
   const unarmed = loadout.dart === 0 && loadout.cannon < 15 && !world.missiles.some((m) => m.friendly);
-  return condition.hull < 42 || isBingo(condition, world.jet) || unarmed || (mission.id === 'tollkeeper' && loadout.dart === 0 && world.missiles.every((m) => !m.friendly));
+  return condition.hull < (mission.id === 'tollkeeper' ? 62 : 42) || isBingo(condition, world.jet) || unarmed || (mission.id === 'tollkeeper' && loadout.dart === 0 && world.missiles.every((m) => !m.friendly));
 }
 
 /**
@@ -230,7 +275,8 @@ export function demoPilot(world, mood = 'win') {
   if (mood === 'reckless') return flyReckless(world, c);
   const homeward = world.mustLand || world.missionWon || world.goingHome || mood === 'hard';
   // Never turn for home between two walls: run the street out first.
-  if (homeward && inTheAvenue(jet) && world.mission.id === 'duel') flyAt(world, c, [AVENUE.x, 190, jet.pos[2] + 220], { low: true, speed: 130 });
+  const street = world.mission.id === 'duel' && (world.street ?? world.rival.run);
+  if (homeward && street && inTheStreet(jet, street)) flyAt(world, c, [street.x, 190, jet.pos[2] + street.dir * 220], { low: true, speed: 130 });
   else if (homeward) flyApproach(world, c, mood === 'hard');
   else (plans[world.mission.id] ?? plans.hunter)(world, c);
   const chased = incoming(world)[0];

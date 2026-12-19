@@ -4,15 +4,15 @@ import { add, along, clamp, cross, distance, dot, ease, flatDistance, normalize,
 import { firstBlock, highestRoof, surfaceAt } from './city-of-port-vesper.js';
 import { launchMissile, leadPoint } from './weapons-cannon-darts-net-flares.js';
 
-/** One row for each enemy type. The title screen's count is read from this table. */
+/** One row for each enemy type; `size` scales its model. The title screen's count is read from this table. */
 export const ENEMY_TYPES = {
-  drone: { name: 'TICK DRONE', threat: 'drains depots', hp: 21, radius: 6, speed: 58, turn: 1.1, points: 100, netable: true },
-  glider: { name: 'ROTOR-GLIDER', threat: 'door gunner', hp: 48, radius: 8, speed: 56, turn: 0.8, points: 150, netable: true },
-  tug: { name: 'WINCH TUG', threat: 'steals trams', hp: 42, radius: 8, speed: 20, turn: 0.5, points: 150, netable: false },
-  blimp: { name: 'SMUGGLER BLIMP', threat: 'must not be shot', hp: 120, radius: 13, halfLength: 26, speed: 24, turn: 0.2, points: 0, netable: false },
-  flak: { name: 'FLAK CAR', threat: 'bursts over roofs', hp: 63, radius: 9, speed: 0, turn: 0, points: 200, netable: false },
-  shrike: { name: 'SHRIKE', threat: 'rival ace', hp: 250, radius: 10, speed: 118, turn: 0.8, points: 900, netable: false, dartShare: 0.55 },
-  airship: { name: 'THE TOLLKEEPER', threat: 'boss airship', hp: 900, radius: 34, halfLength: 105, speed: 13, turn: 0.1, points: 2500, netable: false },
+  drone: { name: 'TICK DRONE', threat: 'drains depots', hp: 21, radius: 9, size: 2.5, speed: 58, turn: 1.1, points: 100, netable: true },
+  glider: { name: 'ROTOR-GLIDER', threat: 'door gunner', hp: 48, radius: 11, size: 2, speed: 56, turn: 0.8, points: 150, netable: true },
+  tug: { name: 'WINCH TUG', threat: 'steals trams', hp: 42, radius: 10, size: 1.8, speed: 20, turn: 0.5, points: 150, netable: false },
+  blimp: { name: 'SMUGGLER BLIMP', threat: 'must not be shot', hp: 120, radius: 15, halfLength: 32, size: 1.25, speed: 24, turn: 0.2, points: 0, netable: false },
+  flak: { name: 'FLAK CAR', threat: 'bursts over roofs', hp: 63, radius: 11, size: 1.7, speed: 0, turn: 0, points: 200, netable: false },
+  shrike: { name: 'SHRIKE', threat: 'rival ace', hp: 250, radius: 12, size: 1.9, speed: 118, turn: 0.8, points: 900, netable: false, dartShare: 0.55 },
+  airship: { name: 'THE TOLLKEEPER', threat: 'boss airship', hp: 900, radius: 47, halfLength: 146, size: 1.4, speed: 13, turn: 0.1, points: 2500, netable: false },
 };
 
 let nextId = 1;
@@ -24,7 +24,7 @@ export function createPirate(type, pos, heading = [0, 0, 1], more = {}) {
   const t = ENEMY_TYPES[type];
   return {
     id: nextId++, type, name: t.name, pos: [...pos], fwd: normalize(heading), up: [0, 1, 0], speed: t.speed,
-    hp: t.hp, maxHp: t.hp, radius: t.radius, halfLength: t.halfLength ?? 0, netable: t.netable, lockable: true,
+    hp: t.hp, maxHp: t.hp, radius: t.radius, size: t.size, halfLength: t.halfLength ?? 0, netable: t.netable, lockable: true,
     flares: 0, age: 0, wait: 1, burst: 0, floor: 60, hitFlash: 0, post: [...pos], ...more,
   };
 }
@@ -59,6 +59,17 @@ export function stayClear(e, world, spare) {
 
 const canSee = (from, to) => firstBlock(from, to)?.box == null;
 
+/**
+ * Close work: a place just ahead of the Kestrel that swaps sides every few seconds, so whoever flies
+ * at it keeps crossing the windscreen, near enough to be known by shape. Too near, it climbs away.
+ */
+function acrossTheNose(e, jet) {
+  if (distance(e.pos, jet.pos) < 75) return add(along(e.pos, e.fwd, 120), [0, 140, 0]);
+  const flat = normalize([jet.fwd[0], 0, jet.fwd[2]]);
+  const side = Math.sin(e.age * 0.6 + e.id * 1.9) > 0 ? 130 : -130;
+  return add(along(jet.pos, flat, 200 + (e.id % 3) * 50), [-flat[2] * side, 10 + (e.id % 2) * 16, flat[0] * side]);
+}
+
 /** Short aimed bursts with honest spread: cover, speed and turning all spoil them. */
 function shootBursts(e, world, dt, { range, pause, rounds, damage, spread, speed = 330 }) {
   e.wait -= dt;
@@ -84,6 +95,12 @@ const minds = {
     const prey = e.prey?.hp > 0 ? e.prey : world.wards.find((w) => w.hp > 0);
     if (!prey) return steer(e, [0, 300, 4000], dt, e.speed, 1);
     e.prey = prey;
+    // Every so often one lets go of its depot and buzzes the Kestrel.
+    if (distance(e.pos, world.jet.pos) < 620 && Math.floor(e.age / 6 + e.id * 0.7) % 3 === 0) {
+      e.draining = false;
+      steer(e, acrossTheNose(e, world.jet), dt, 84, 1.5);
+      return stayClear(e, world, 14);
+    }
     const orbit = e.age * 0.7 + e.id * 1.7;
     const near = flatDistance(e.pos, prey.pos) < 130;
     const goal = [prey.pos[0] + Math.cos(orbit) * 80, prey.pos[1] + 62 + Math.sin(orbit * 1.7) * 12, prey.pos[2] + Math.sin(orbit) * 80];
@@ -91,18 +108,20 @@ const minds = {
     stayClear(e, world, 12);
     e.draining = near;
     if (near) world.hurtWard(prey, 0.65 * dt, null);
+    return undefined;
   },
 
   glider(e, world, dt) {
     const jet = world.jet;
-    const hunting = distance(jet.pos, e.pos) < 700;
+    // They come to the fight, but not across the whole city, and not once the job is lost.
+    const hunting = distance(jet.pos, e.pos) < 1000 && flatDistance(jet.pos, e.post) < 1700 && !e.shy && !(e.prey?.hp > 0) && !world.missionWon;
     const around = e.age * 0.28 + e.id * 2.1;
     let goal = [e.post[0] + Math.cos(around) * 170, e.post[1] + Math.sin(around * 1.3) * 22, e.post[2] + Math.sin(around) * 170];
     if (e.prey?.hp > 0) goal = along(add(e.prey.pos, [Math.cos(around) * 70, 34, Math.sin(around) * 70]), e.prey.fwd ?? [0, 0, 0], 60);
-    else if (hunting && !e.shy) goal = add(jet.pos, [Math.cos(around) * 120, 25, Math.sin(around) * 120]);
-    steer(e, goal, dt, e.prey ? 74 : ENEMY_TYPES.glider.speed, e.shy ? 1 : 0.8);
+    else if (hunting) goal = acrossTheNose(e, jet);
+    steer(e, goal, dt, e.prey ? 74 : hunting ? 96 : ENEMY_TYPES.glider.speed, e.shy || hunting ? 1 : 0.8);
     stayClear(e, world, 16);
-    shootBursts(e, world, dt, { range: 560, pause: e.prey ? 3.2 : 2.3, rounds: 5, damage: e.prey ? 1.1 : 2.6, spread: 0.044 });
+    shootBursts(e, world, dt, { range: 560, pause: e.prey ? 3.2 : 2.3, rounds: 5, damage: e.prey ? 1.1 : 1.7, spread: 0.05 });
   },
 
   tug(e, world, dt) {
@@ -128,7 +147,8 @@ const minds = {
 
   airship(e, world, dt) {
     const drives = world.enemies.filter((p) => p.mount === e && p.part === 'engine' && p.hp > 0).length;
-    if (e.route.length) steer(e, e.route[0], dt, 3 + drives * 3.2, 0.06);
+    if (e.route.length > 1 && flatDistance(e.pos, e.route[0]) < 60) e.route.shift();
+    if (e.route.length) steer(e, e.route[0], dt, 3 + drives * 2.4, 0.06);
     e.lean = 0;
     e.drives = drives;
   },
@@ -144,13 +164,15 @@ function stepMounted(e, world, dt) {
   e.up = ship.up;
   e.velocity = ship.velocity;
   if (e.part === 'gun') {
-    shootBursts(e, world, dt, { range: 760, pause: 2.1, rounds: 5, damage: 3.6, spread: 0.03, speed: 360 });
-    e.missileWait = (e.missileWait ?? 5 + (e.id % 3) * 3) - dt;
-    // One of her missiles in the air at a time: each is a fair question, three at once is not.
+    shootBursts(e, world, dt, { range: 700, pause: 2.8, rounds: 4, damage: 1.8, spread: 0.04, speed: 360 });
+    e.missileWait = (e.missileWait ?? 9 + (e.id % 3) * 6) - dt;
+    // One of her missiles in the air at a time: each is a fair question, three at once is not. Close
+    // in along her flank she dare not fire one at all: that lane is the way to her engines.
     const inTheAir = world.missiles.some((m) => !m.friendly && m.name === ship.name);
-    if (e.missileWait < 0 && !inTheAir && distance(world.jet.pos, e.pos) < 1100 && canSee(e.pos, world.jet.pos)) {
-      e.missileWait = 11;
-      launchMissile(world, e, 'THE TOLLKEEPER');
+    const far = distance(world.jet.pos, e.pos);
+    if (e.missileWait < 0 && !inTheAir && far > 340 && far < 1100 && canSee(e.pos, world.jet.pos)) {
+      e.missileWait = 27;
+      launchMissile(world, e, 'THE TOLLKEEPER', 15);
     }
   }
 }

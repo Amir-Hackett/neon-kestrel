@@ -25,7 +25,8 @@ const LINES = {
   stall: [['wren', 'Too slow. Throttle, throttle!']],
 };
 const TAUNTS = {
-  lead: ['Keep up, little falcon. Mind the walls.'],
+  lead: ['Keep up, little falcon. Mind the walls.', 'Round again. Closer to the glass this time.'],
+  thread: ['Too much sky out here. Back to the streets!', 'You fly well in the open. Now try it my way.'],
   stalk: ['Do not look behind you, little falcon.', 'I like your paint. From here.'],
   climb: ['Watch the sun, Kestrel.', 'Up where the pretty birds go.'],
   dive: ['Coming down!', 'Mine now!'],

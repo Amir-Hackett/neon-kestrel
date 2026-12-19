@@ -183,10 +183,10 @@ export function releaseFlares(world, from, friendly) {
 
 // ---- things in flight ----
 
-export function launchMissile(world, from, name) {
+export function launchMissile(world, from, name, damage = 26) {
   world.missiles.push({
     pos: along(from.pos, from.fwd, from.radius + 4), fwd: normalize(sub(world.jet.pos, from.pos)), up: [0, 1, 0],
-    speed: 90, top: 245, target: world.jet, homing: 0.55, life: 7.5, damage: 26, friendly: false, name,
+    speed: 90, top: 245, target: world.jet, homing: 0.55, life: 7.5, damage, friendly: false, name,
   });
   world.emit('enemyMissile', { pos: from.pos, name });
 }

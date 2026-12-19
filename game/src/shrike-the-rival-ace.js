@@ -1,12 +1,13 @@
 // Shrike, the Gutterwind Gang's ace. She always says what she is about to do a beat before she does
 // it: her intent line and her last moves are on the pilot's screen, so beating her is reading her.
-import { add, along, clamp, distance, dot, normalize, scale, sub } from './vector-math.js';
+import { add, along, clamp, distance, dot, flatDistance, normalize, scale, sub } from './vector-math.js';
 import { createPirate, hasShotAt, stayClear, steer, ENEMY_TYPES } from './pirates-and-their-minds.js';
 import { launchMissile, leadPoint, releaseFlares } from './weapons-cannon-darts-net-flares.js';
 
 /** Each move: how long it lasts, how fast it flies and the words on the rival panel. */
 export const SHRIKE_MOVES = {
   lead: { seconds: 14, speed: 112, says: () => 'LEADING YOU DOWN THE AVENUE' },
+  thread: { seconds: 20, speed: 138, says: () => 'DIVING BACK BETWEEN THE TOWERS' },
   stalk: { seconds: 6.5, speed: 128, says: () => 'SLIDING ONTO YOUR TAIL' },
   climb: { seconds: 3.2, speed: 112, says: () => 'CLIMBING INTO THE SUN' },
   dive: { seconds: 5, speed: 158, says: (prize) => `DIVING ON ${prize}` },
@@ -17,9 +18,20 @@ export const SHRIKE_MOVES = {
 
 /** The straight street through the Glass Mile that runs out onto the Long Span. */
 export const AVENUE = { x: -95, y: 138, from: -1150, to: 190 };
+/** The streets wide enough to fight in. She runs one end to end, loops over the roofs, and takes the next. */
+const STREETS = [-95, 355, -545];
+/** A run: which street, and which way (1 is south, toward the bridge). */
+const FIRST_RUN = { x: AVENUE.x, dir: 1 };
+const mouthOf = (run) => (run.dir > 0 ? AVENUE.from : AVENUE.to);
+const farEndOf = (run) => (run.dir > 0 ? AVENUE.to : AVENUE.from);
+const DOWNTOWN = [-150, 0, -450];
+/** How far outside a street's mouth she lines up. */
+const GATE = 190;
 
 export function createShrike(pos, heading, more = {}) {
   const e = createPirate('shrike', pos, heading, { flares: 3, mind: flyShrike, moves: [], ...more });
+  e.run = { ...FIRST_RUN };
+  e.openMoves = 0;
   e.move = more.move ?? 'stalk';
   e.moveLeft = more.moveLeft ?? 2.5;
   return e;
@@ -40,8 +52,26 @@ function begin(e, world, move) {
   world.emit('rivalMove', { rival: e, text: shrikeIntent(e) });
 }
 
+/** The nearest way back in: the street and the end that cost her the least flying, never the one she just left. */
+function nextRun(e) {
+  let best = null;
+  for (const x of STREETS) for (const dir of [1, -1]) {
+    const run = { x, dir };
+    const far = flatDistance(e.pos, [x, 0, mouthOf(run) - dir * GATE]) + (x === e.run.x ? 260 : 0);
+    if (!best || far < best.far) best = { ...run, far };
+  }
+  return { x: best.x, dir: best.dir };
+}
+
 function chooseMove(e, world) {
   const far = distance(e.pos, world.jet.pos);
+  e.openMoves += 1;
+  // Every tower is cover, and she knows it: two moves in the open at most, then back between the walls.
+  if (!e.prize && (e.openMoves > 2 || flatDistance(e.pos, DOWNTOWN) > 1250)) {
+    e.openMoves = 0;
+    e.run = nextRun(e);
+    return 'thread';
+  }
   if (e.hp < e.maxHp * 0.28 && world.random.next() < 0.55) return 'limp';
   if (e.move === 'climb') return 'dive';
   if (far > 450 && world.random.next() < 0.4) return 'missile';
@@ -58,7 +88,8 @@ function goalFor(e, world) {
   const jet = world.jet;
   const prize = e.prize ?? jet;
   // Between the towers she weaves down the middle of the street, and only there.
-  if (e.move === 'lead') return [AVENUE.x + Math.sin(world.time * 1.15 - 3.3) * 18, AVENUE.y + 9 + Math.sin(world.time * 0.7) * 7, e.pos[2] + 170];
+  if (e.move === 'lead') return [e.run.x + Math.sin(world.time * 1.15 - 3.3) * 18, AVENUE.y + 9 + Math.sin(world.time * 0.7) * 7, e.pos[2] + e.run.dir * 170];
+  if (e.move === 'thread') return [e.run.x, AVENUE.y + 30, mouthOf(e.run) - e.run.dir * GATE];
   // She is reckless, not suicidal: closing head-on she pulls up and over the canopy.
   const apart = sub(jet.pos, e.pos);
   const closing = dot(sub(scale(e.fwd, e.speed ?? 120), jet.velocity), normalize(apart));
@@ -98,7 +129,11 @@ function flyShrike(e, world, dt) {
       e.moves.unshift({ at: world.time, text: 'DROPPED FLARES' });
       e.moves.length = Math.min(e.moves.length, 3);
     }
-    if (e.pos[2] > AVENUE.to + 60) begin(e, world, 'climb');
+    if ((e.pos[2] - farEndOf(e.run)) * e.run.dir > 60) begin(e, world, 'climb');
+  } else if (e.move === 'thread') {
+    // Through the gate and lined up, she drops into the street.
+    if (flatDistance(e.pos, [e.run.x, 0, mouthOf(e.run) - e.run.dir * GATE]) < 85) begin(e, world, 'lead');
+    else if (e.moveLeft <= 0) begin(e, world, 'climb');
   } else if (e.move !== 'break' && e.move !== 'limp' && feelsHunted(e, world) && world.time - (e.lastBreak ?? -9) > 5) {
     e.lastBreak = world.time;
     begin(e, world, 'break');
@@ -113,9 +148,9 @@ function flyShrike(e, world, dt) {
   }
   const move = SHRIKE_MOVES[e.move];
   // Down the avenue she taunts: never far enough ahead to lose you, never close enough to ram.
-  const ahead = e.pos[2] - world.jet.pos[2];
+  const ahead = (e.pos[2] - world.jet.pos[2]) * e.run.dir;
   const speed = e.move === 'lead' ? clamp(world.jet.speed + (78 - ahead) * 0.7, 92, 165) : move.speed;
-  steer(e, goalFor(e, world), dt, speed, e.move === 'break' ? 1.7 : ENEMY_TYPES.shrike.turn);
+  steer(e, goalFor(e, world), dt, speed, e.move === 'break' ? 1.7 : e.move === 'thread' ? 1.25 : ENEMY_TYPES.shrike.turn);
   if (e.move !== 'lead') stayClear(e, world, 22);
   // She flies over the harbour and the city, never far out of it.
   if (Math.hypot(e.pos[0], e.pos[2]) > 3300) steer(e, [0, 260, 0], dt, move.speed, 1.6);

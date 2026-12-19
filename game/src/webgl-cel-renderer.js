@@ -7,6 +7,7 @@ import * as glsl from './dusk-and-neon-shaders.js';
 const FLIP_Y = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 export const SPRITE_FLOATS = 10;
 const NO_TINT = [0, 0, 0, 0];
+const RIM_WIDTH = 2.2;
 const KEY_LIGHT = normalize([-0.25, 0.86, 0.42]);
 
 function compile(gl, vertex, fragment) {
@@ -140,6 +141,8 @@ export function createRenderer(canvas, meshes, signCanvas) {
       gl.bindVertexArray(model.array);
       gl.uniformMatrix4fv(u.uModel, false, item.matrix);
       gl.uniform4fv(u.uTint, item.tint ?? NO_TINT);
+      gl.uniform1f(u.uLift, item.lift ?? 0);
+      gl.uniform4fv(u.uRim, NO_TINT);
       gl.uniform1f(u.uInk, 0);
       gl.cullFace(gl.BACK);
       gl.drawArrays(gl.TRIANGLES, 0, model.count);
@@ -147,6 +150,12 @@ export function createRenderer(canvas, meshes, signCanvas) {
         gl.uniform1f(u.uInk, item.ink);
         gl.cullFace(gl.FRONT);
         gl.drawArrays(gl.TRIANGLES, 0, model.count);
+        if (item.rim) {
+          // A second, wider hull in the gang's colour: an outline that is the same width at any range.
+          gl.uniform4fv(u.uRim, item.rim);
+          gl.uniform1f(u.uInk, item.ink + RIM_WIDTH);
+          gl.drawArrays(gl.TRIANGLES, 0, model.count);
+        }
       }
     }
     gl.cullFace(gl.BACK);

@@ -41,6 +41,7 @@ layout(location=4) in float aMaterial;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform float uInk;
+uniform vec4 uRim;
 uniform vec2 uPixel;
 out vec3 vWorld;
 out vec3 vNormal;
@@ -59,6 +60,8 @@ void main() {
     vec4 out4 = uViewProj * vec4(mat3(uModel) * aExtra.xyz, 0.0);
     vec2 push = out4.xy / max(length(out4.xy / uPixel), 1e-6);
     gl_Position.xy += push * uInk * gl_Position.w;
+    // The coloured rim sits just behind the black line, so it only ever shows outside it.
+    gl_Position.z += uRim.a * 0.0003 * gl_Position.w;
   }
 }`;
 
@@ -70,6 +73,8 @@ in vec3 vColour;
 in vec4 vExtra;
 flat in int vMaterial;
 uniform float uInk;
+uniform vec4 uRim;
+uniform float uLift;
 uniform vec4 uTint;
 uniform vec3 uKey;
 uniform sampler2D uSigns;
@@ -141,7 +146,8 @@ vec4 roadway() {
 }
 
 void main() {
-  if (uInk > 0.0) { frag = vec4(addFog(vec3(0.035, 0.025, 0.07), vWorld, 0.5), 0.0); return; }
+  if (uInk > 0.0 && uRim.a > 0.0) { frag = vec4(addFog(uRim.rgb, vWorld, 0.15), 0.35); return; }
+  if (uInk > 0.0) { frag = vec4(addFog(vec3(0.035, 0.025, 0.07), vWorld, uLift > 0.0 ? 0.1 : 0.5), 0.0); return; }
   vec3 n = normalize(vNormal);
   vec4 c = vec4(vColour, 0.0);
   if (vMaterial == 0) c.rgb = bands(vColour, n);
@@ -162,7 +168,9 @@ void main() {
   else { c.rgb = bands(vColour, n) + step(0.9, dot(reflect(-uKey, n), normalize(uEye - vWorld))) * 0.5; }
   c.rgb = mix(c.rgb, uTint.rgb, uTint.a);
   c.a = max(c.a, uTint.a * 0.4);
-  c.rgb = addFog(c.rgb, vWorld, 0.94);
+  // Pirates are lit a little from within and never sink into the haze: they have to be found.
+  c.rgb *= 1.0 + uLift;
+  c.rgb = addFog(c.rgb, vWorld, uLift > 0.0 ? 0.22 : 0.94);
   c.a *= exp(-length(vWorld - uEye) / 5200.0);
   frag = c;
 }`;

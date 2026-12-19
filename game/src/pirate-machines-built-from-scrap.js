@@ -3,10 +3,10 @@
 import { createMeshBuilder, MATERIAL, rgb } from './low-poly-mesh-builder.js';
 
 const SCRAP = {
-  rust: rgb('#8d3b2c'), plum: rgb('#5a2a55'), mustard: rgb('#c9922e'), bone: rgb('#dccfae'), iron: rgb('#3a3a46'), dark: rgb('#17151f'),
-  crimson: rgb('#b3182f'), black: rgb('#1d1a26'), acid: rgb('#c8ff3d'), hot: rgb('#ff5b2e'), pink: rgb('#ff3d81'),
-  white: rgb('#eef2f2'), mint: rgb('#34d1a6'), tram: rgb('#e8b02b'), tramRed: rgb('#a8322a'), glass: rgb('#ffd78a'), canvas: rgb('#7a4a3a'), canvasLight: rgb('#9a6044'),
-  brass: rgb('#c48a2c'), smoke: rgb('#4a4454'),
+  rust: rgb('#d2572f'), plum: rgb('#8b3d93'), mustard: rgb('#f2b431'), bone: rgb('#f6ead0'), iron: rgb('#62627c'), dark: rgb('#2a2538'),
+  crimson: rgb('#e3243f'), black: rgb('#4b1c3a'), acid: rgb('#c8ff3d'), hot: rgb('#ff5b2e'), pink: rgb('#ff3d81'),
+  white: rgb('#eef2f2'), mint: rgb('#34d1a6'), tram: rgb('#e8b02b'), tramRed: rgb('#a8322a'), glass: rgb('#ffd78a'), canvas: rgb('#a8603f'), canvasLight: rgb('#cf8250'),
+  brass: rgb('#eeb040'), bag: rgb('#6d2a68'), smoke: rgb('#4a4454'),
 };
 const paint = (build) => {
   const m = createMeshBuilder();
@@ -98,13 +98,16 @@ const shrike = () => paint((m) => {
 /** The Tollkeeper: 220 metres of riveted canvas with a brass jaw and a row of lit toll booths. */
 const airship = () => paint((m) => {
   const bag = [[-116, 3], [-108, 14], [-88, 26], [-52, 33], [0, 35], [52, 32], [90, 21], [112, 8], [118, 3]].map(([z, r]) => ({ z, ring: m.circle(r, 14, 0, 0, 0.94) }));
-  m.loft(bag, (k, i) => (k === 0 ? SCRAP.brass : k % 2 === 1 && i % 7 === 0 ? SCRAP.crimson : (i + k) % 2 ? SCRAP.plum : rgb('#43203f')));
+  m.loft(bag, (k, i) => (k === 0 ? SCRAP.brass : k % 2 === 1 && i % 7 === 0 ? SCRAP.crimson : (i + k) % 2 ? SCRAP.plum : SCRAP.bag));
+  // Lit hoops and two rows of portholes: from alongside she reads as a street with engines.
+  for (const [z, r] of [[-88, 26.6], [-52, 33.6], [0, 35.6], [52, 32.6], [90, 21.6]]) m.loft([{ z: z - 0.7, ring: m.circle(r, 14, 0, 0, 0.94) }, { z: z + 0.7, ring: m.circle(r, 14, 0, 0, 0.94) }], SCRAP.hot, MATERIAL.glow);
   m.loft([{ z: -70, ring: hull(m, 7, 5, -37) }, { z: -30, ring: hull(m, 11, 7, -38) }, { z: 36, ring: hull(m, 11, 7, -38) }, { z: 64, ring: hull(m, 5, 4, -36) }], (k, i) => (i % 2 ? SCRAP.iron : SCRAP.rust));
   m.bothSides((s) => {
     for (let z = -50; z < 44; z += 9) m.box(s * 9.6, -38, z, s * 11.4, -34, z + 5, SCRAP.glass, MATERIAL.glow);
     for (const z of [-48, 44]) m.beam([s * 26, -14, z], [s * 46, -10, z], 1.4, SCRAP.iron);
     m.blade([s * 14, 0, 76], [s * 9, 0, 112], [s * 46, 0, 104], [s * 46, 0, 124], 2.4, 1, [{ to: 0.7, colour: SCRAP.crimson }, { to: 0.85, colour: SCRAP.bone }, { to: 1, colour: SCRAP.dark }]);
     for (let z = -80; z < 80; z += 16) m.box(s * 33, 8, z, s * 35.5, 10, z + 8, SCRAP.pink, MATERIAL.glow);
+    for (let z = -64; z < 64; z += 7) m.box(s * 31, -9, z, s * 34.6, -5.6, z + 4, SCRAP.glass, MATERIAL.glow);
   });
   m.blade([0, 14, 70], [0, 9, 112], [0, 52, 104], [0, 52, 124], 2.4, 1, [{ to: 0.7, colour: SCRAP.crimson }, { to: 0.85, colour: SCRAP.bone }, { to: 1, colour: SCRAP.dark }]);
   // The jaw: brass teeth under the nose.

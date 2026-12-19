@@ -8,6 +8,26 @@ const KIND = { glow: 0, puff: 1, streak: 2, net: 3, burst: 4, ribbon: 5, beam: 6
 const MOST = 900;
 const BEAM = 380;
 const SEARCHLIGHTS = [[-640, 150, -1020], [260, 120, -180], [-900, 90, 60], [880, 60, -1840], [-400, 40, 1500], [600, 40, 1400]];
+/** The streak each flying pirate drags behind it, in its own colour. */
+const ENGINE_TRAILS = {
+  drone: { back: 5, width: 0.8, life: 1.3, colour: [0.82, 1, 0.3, 0.75] },
+  glider: { back: 15, width: 0.9, life: 1.5, colour: [1, 0.5, 0.2, 0.75] },
+  shrike: { back: 17, width: 1.1, life: 1.9, colour: [1, 0.25, 0.5, 0.85] },
+};
+/** Running lights: [right, up, back] in model metres, colour, size, and whether it blinks. */
+const RUNNING_LIGHTS = {
+  drone: [[[0, 0, -2.2], [0.8, 1, 0.3], 3.4], [[0, 0, 2.4], [1, 0.45, 0.15], 3.2]],
+  glider: [[[7.2, 0.8, 0.6], [1, 0.3, 0.2], 2.4], [[-7.2, 0.8, 0.6], [1, 0.3, 0.2], 2.4], [[0, 0.6, 8.6], [1, 0.6, 0.25], 3.6], [[0, 4.4, 0], [1, 0.95, 0.85], 3, true]],
+  tug: [[[0, -1.8, 6.4], [1, 0.45, 0.15], 4], [[0, 3.8, 0], [1, 0.9, 0.7], 3, true]],
+  shrike: [[[8.2, 0.2, -3.6], [1, 0.25, 0.55], 2], [[-8.2, 0.2, -3.6], [1, 0.25, 0.55], 2], [[0, 0, 9.6], [1, 0.4, 0.65], 3.6]],
+  flak: [[[0, 3.6, -9], [1, 0.4, 0.2], 4, true]],
+  dish: [[[0, 0, -5], [1, 0.3, 0.6], 6, true]],
+  blimp: [[[0, -17, -13], [1, 0.85, 0.5], 6], [[0, 17, 38], [0.3, 1, 0.9], 5, true]],
+  airship: [[[0, 4, -118], [0.8, 1, 0.3], 12], [[0, 52, 118], [1, 0.25, 0.25], 14, true], [[46, 0, 118], [1, 0.25, 0.25], 10, true], [[-46, 0, 118], [1, 0.25, 0.25], 10, true]],
+  engine: [[[0, 0, 10], [1, 0.45, 0.12], 9]],
+  gun: [[[0, 1, -6], [1, 0.3, 0.2], 5, true]],
+  vault: [],
+};
 
 export function createEffects() {
   let bits = [];
@@ -110,7 +130,8 @@ export function createEffects() {
       layTrail(m.trail, along(m.pos, m.fwd, -2), m.friendly ? 1.0 : 1.2, m.friendly ? [1, 0.93, 0.85, 0.85] : [1, 0.45, 0.5, 0.85], 2.2, false);
     }
     for (const e of world.enemies) {
-      if (e.type === 'shrike') layTrail(`s${e.id}`, along(e.pos, e.fwd, -9), 0.7, [1, 0.25, 0.5, 0.8], 1.8, false);
+      const trail = ENGINE_TRAILS[e.type];
+      if (trail && e.hp > 0 && !e.mount) layTrail(`s${e.id}`, along(e.pos, e.fwd, -trail.back), trail.width, trail.colour, trail.life, false);
       // Shrike's smoke streams up and thin, so it marks her without hiding her.
       if (e.hp < e.maxHp * 0.45 && e.hp > 0 && Math.random() < 0.3) {
         if (e.type === 'shrike') puff(along(e.pos, e.fwd, -8), [spread(4)[0], 16, 0], 0.9, 2.2, 0.7, [0.4, 0.34, 0.44], KIND.puff, 0.7);
@@ -166,6 +187,24 @@ export function createEffects() {
     return share;
   }
 
+  /** Lights on every pirate, held to a least size on the glass so a far one is still a lit machine. */
+  function lightPirates(glow, world, view, time) {
+    for (const e of world.enemies) {
+      if (e.hp <= 0) continue;
+      const hold = Math.max(1, distance(e.pos, view.pos) / 420);
+      for (const [at, colour, size, blinks] of RUNNING_LIGHTS[e.part ?? e.type] ?? []) {
+        if (blinks && (time * 1.6 + e.id * 0.31) % 1 > 0.45) continue;
+        billboard(glow, view, fromLocal(e.pos, e.fwd, e.up, scale(at, e.size)), size * hold, colour, 0.8, KIND.glow);
+      }
+      if (e.type !== 'airship' || e.part) continue;
+      // The Tollkeeper rakes the streets below with three lamps.
+      for (const k of [-1, 0, 1]) {
+        const lamp = fromLocal(e.pos, e.fwd, e.up, [0, -60, k * 70]);
+        streak(glow, view, lamp, along(lamp, normalize([Math.sin(time * 0.5 + k * 2) * 0.5, -1, Math.cos(time * 0.4 + k) * 0.5]), 210), 3, 34, [1, 0.8, 0.5], 0.34, KIND.beam);
+      }
+    }
+  }
+
   function collect(world, view, time, night) {
     const smoke = [];
     const glow = [];
@@ -186,6 +225,7 @@ export function createEffects() {
       const bright = b.kind === KIND.glow || b.kind === KIND.burst || b.kind === KIND.net;
       billboard(bright ? glow : smoke, view, b.pos, b.size, b.colour, b.alpha * Math.min(1, (b.life / b.full) * 2.2), b.kind);
     }
+    lightPirates(glow, world, view, time);
     for (const s of world.shots) {
       const tail = along(s.pos, normalize(s.velocity), s.friendly ? -17 : -13);
       streak(glow, view, tail, s.pos, 0.5, 0.5, s.friendly ? [1, 0.82, 0.35] : [1, 0.28, 0.34], 1, KIND.streak);

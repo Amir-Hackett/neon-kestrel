@@ -195,11 +195,11 @@ export const MISSIONS = [
     medals: [won, unhurt, { name: 'SILENCED THE GUNS', test: (w) => (w.tally.kills.flak ?? 0) >= 2 }],
     setup(world) {
       const [x, , z] = LANDMARKS.mast;
-      for (const [dx, y, dz] of [[15, 100, 0], [-15, 136, 4], [4, 172, 15]]) {
-        world.enemies.push({ ...createPirate('flak', [x + dx, y, z + dz], normalize([dx, 0, dz])), type: 'dish', name: 'RELAY DISH', hp: 70, maxHp: 70, radius: 7, mind() {} });
+      for (const [dx, y, dz] of [[22, 100, 0], [-22, 136, 6], [6, 172, 22]]) {
+        world.enemies.push({ ...createPirate('flak', [x + dx, y, z + dz], normalize([dx, 0, dz])), type: 'dish', name: 'RELAY DISH', hp: 70, maxHp: 70, radius: 11, size: 2.2, mind() {} });
       }
       for (const [dx, dz] of [[230, 130], [-250, 90], [190, -220], [-180, -240]]) {
-        world.enemies.push(createPirate('flak', [x + dx, surfaceAt(x + dx, z + dz) + 12, z + dz], [1, 0, 0]));
+        world.enemies.push(createPirate('flak', [x + dx, surfaceAt(x + dx, z + dz) + 8.6, z + dz], [1, 0, 0]));
       }
       for (const s of [-1, 1]) glider(world, [x + s * 260, 180, z - 300], { post: [x + s * 200, 190, z] });
     },
@@ -232,7 +232,7 @@ export const MISSIONS = [
     coach: 'Read her panel. She says what she is about to do. Towers break her missiles.',
     medals: [won, unhurt, disciplined],
     setup(world) {
-      world.rival = createShrike([AVENUE.x, AVENUE.y + 4, -1010], [0, 0, 1], { hp: 1900, maxHp: 1900, flares: 5, move: 'lead', moveLeft: 14 });
+      world.rival = createShrike([AVENUE.x, AVENUE.y + 4, -1010], [0, 0, 1], { hp: 2600, maxHp: 2600, flares: 6, move: 'lead', moveLeft: 14 });
       world.enemies.push(world.rival);
       Object.assign(world.jet, { pos: [AVENUE.x, AVENUE.y + 12, -1270], fwd: [0, 0, 1], up: [0, 1, 0], speed: 124 });
       world.rings = [-620, -60, 560].map((z, i) => ({ pos: [AVENUE.x, AVENUE.y - i * 2, z], normal: headingVector(180), radius: 34, passed: false }));
@@ -274,19 +274,22 @@ export const MISSIONS = [
   {
     id: 'tollkeeper', title: 'THE TOLLKEEPER', district: 'mouth', clock: 400, stars: 3,
     goal: 'Stop the boss airship before it reaches City Hall.', threats: '4 engines, 3 gun decks, missiles, 2 gliders',
-    coach: 'Engines first, they slow her. Then the vault opens.',
+    coach: 'Hug her flank: too close for her missiles. Engines first, then the vault opens.',
     medals: [won, { name: 'ENGINE SURGEON', test: (w) => w.wonAt <= 200 }, homeMedal],
     setup(world) {
-      const ship = createPirate('airship', [-2650, 260, 640], [1, 0, 0], { lockable: false, armoured: true });
-      ship.route = [[-1300, 270, 420], [LANDMARKS.cityHall[0], 470, LANDMARKS.cityHall[2]]];
+      // She noses up the west face of the Glass Mile, close enough to light its windows, with a lane
+      // left open on either flank for a jet; then she climbs over the roofs to City Hall.
+      const ship = createPirate('airship', [-1120, 222, 560], [0, 0, -1], { lockable: false, armoured: true });
+      ship.route = [[-1120, 222, -420],[-1010, 330, -860], [LANDMARKS.cityHall[0], 470, LANDMARKS.cityHall[2]]];
       world.ship = ship;
       world.enemies.push(ship);
-      const part = (kind, name, offset, hp, radius, more = {}) => world.enemies.push({ ...createPirate('airship', ship.pos), part: kind, name, offset, hp, maxHp: hp, radius, halfLength: 0, mount: ship, ...more });
-      for (const [x, z] of [[-46, -48], [46, -48], [-46, 44], [46, 44]]) part('engine', 'TOLL ENGINE', [x, -10, z], 70, 11);
-      for (const [y, z] of [[-44, -56], [-44, 34], [38, -10]]) part('gun', 'GUN DECK', [0, y, z], 90, 10);
-      part('vault', 'THE TOLL VAULT', [0, -50, -10], 155, 13, { lockable: false, armoured: true });
+      Object.assign(world.jet, { pos: [-1240, 250, 1330], fwd: [0, 0, -1], up: [0, 1, 0], speed: 120 });
+      const part = (kind, name, offset, hp, radius, more = {}) => world.enemies.push({ ...createPirate('airship', ship.pos), part: kind, name, offset: scale(offset, ship.size), hp, maxHp: hp, radius, halfLength: 0, mount: ship, ...more });
+      for (const [x, z] of [[-46, -48], [46, -48], [-46, 44], [46, 44]]) part('engine', 'TOLL ENGINE', [x, -10, z], 110, 14);
+      for (const [y, z] of [[-44, -56], [-44, 34], [38, -10]]) part('gun', 'GUN DECK', [0, y, z], 70, 13);
+      part('vault', 'THE TOLL VAULT', [0, -50, -10], 130, 17, { lockable: false, armoured: true });
       world.vault = world.enemies[world.enemies.length - 1];
-      for (const s of [-1, 1]) glider(world, [-2300, 300, 640 + s * 200], { prey: null });
+      for (const s of [-1, 1]) glider(world, [-1200 + s * 150, 270, 760], { prey: null });
     },
     step(world) {
       const engines = world.enemies.filter((e) => e.part === 'engine').length;

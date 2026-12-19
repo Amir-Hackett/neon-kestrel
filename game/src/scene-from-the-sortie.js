@@ -40,14 +40,18 @@ export function placeKestrel(items, jet, { darts = 4, burning = true, time = 0, 
   }
 }
 
+/** Each gang machine wears its own colour outside the black ink, so it is known at any range. */
+const RIMS = { drone: [0.85, 1, 0.25, 1], glider: [1, 0.42, 0.16, 1], tug: [1, 0.72, 0.2, 1], flak: [1, 0.36, 0.2, 1], dish: [1, 0.3, 0.6, 1], shrike: [1, 0.22, 0.48, 1], blimp: [0.3, 1, 0.9, 1], engine: [1, 0.5, 0.15, 1], gun: [1, 0.3, 0.25, 1], vault: [0.8, 1, 0.25, 1] };
+const PIRATE_LIFT = 0.28;
+
 function placePirate(items, e, time) {
-  const tint = e.hitFlash > 0 ? [1, 0.95, 0.7, e.hitFlash * 0.4] : null;
+  const tint = e.hitFlash > 0 ? [1, 0.95, 0.7, e.hitFlash * (e.type === 'shrike' ? 0.16 : 0.4)] : null;
   const model = e.mount ? { engine: 'engine', gun: 'gun', vault: 'vault' }[e.part] : e.type;
-  // The ace flies a big machine: she has to be known at a glance from a hundred metres.
-  items.push(place(model, e.pos, e.fwd, e.up, e.type === 'shrike' ? 1.45 : 1, e.halfLength ? INK_NEAR : INK_FAR, tint));
+  const lit = { lift: PIRATE_LIFT, rim: RIMS[model] };
+  items.push({ ...place(model, e.pos, e.fwd, e.up, e.size, INK_NEAR, tint), ...lit });
   if (e.type === 'glider' || e.type === 'tug') {
     const spun = rotateAbout(normalize(cross(e.up, cross(e.fwd, e.up))), e.up, time * 23 + e.id);
-    items.push(place('rotor', along(e.pos, e.up, 3.6), spun, e.up, e.type === 'tug' ? 1.15 : 1, 1.2));
+    items.push({ ...place('rotor', along(e.pos, e.up, 3.6 * e.size), spun, e.up, e.size, 1.4), lift: PIRATE_LIFT });
   }
 }
 
