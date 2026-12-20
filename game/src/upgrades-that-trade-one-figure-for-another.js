@@ -10,6 +10,7 @@ const FIGURES = {
   sink: ['M/S SINK ALLOWED', 'n'], hook: ['KM/H AT THE WIRE', 'n'], crew: ['DECK CREW SPEED', '%'],
 };
 
+/** The five shelves of the hangar, in the order they stand, each with the colour its pictures are lit in. */
 export const GROUPS = {
   engine: { name: 'ENGINE', colour: '#ff9a3d' },
   airframe: { name: 'AIRFRAME', colour: '#45e0d8' },

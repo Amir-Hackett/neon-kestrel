@@ -152,7 +152,8 @@ function whyItWentWrong(world) {
   if (burning > 8) facts.push(`BURNER HELD ${burning}s: IT DRINKS FIVE TIMES CRUISE`);
   if (condition.hitsTaken > tally.scrapes) facts.push(`${condition.hitsTaken - tally.scrapes} HITS TAKEN, LAST FROM ${condition.lastHitBy}`);
   if (tally.scrapes) facts.push(`${tally.scrapes} WALLS SCRAPED`);
-  if (tally.refuels === 0 && fuelShare(condition) < 0.3) facts.push('NEVER STOPPED AT THE ROOFTOP TO REFUEL');
+  // Some sorties begin low on fuel, so this only counts once there has been time to land.
+  if (tally.refuels === 0 && fuelShare(condition) < 0.3 && world.time > 60) facts.push('NEVER STOPPED AT THE ROOFTOP TO REFUEL');
   if (turnDiscipline(jet) < 0.5) facts.push(`ONLY ${Math.round(turnDiscipline(jet) * 100)}% OF TURNS AT CORNER SPEED`);
   return facts.slice(0, 3);
 }

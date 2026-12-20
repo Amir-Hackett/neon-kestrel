@@ -316,8 +316,8 @@ export function createEffects() {
     bolt.forEach((strand, fork) => {
       for (let i = 0; i + 1 < strand.length; i += 1) {
         const thin = fork ? 0.55 : 1;
-        streak(out, view, strand[i], strand[i + 1], 13 * thin, 13 * thin, [0.16, 0.36, 1], 0.3 * bright, KIND.beam);
-        streak(out, view, strand[i], strand[i + 1], 2.5 * thin, 2.3 * thin, [0.86, 0.94, 1], bright, KIND.ribbon);
+        streak(out, view, strand[i], strand[i + 1], 20 * thin, 20 * thin, [0.16, 0.36, 1], 0.34 * bright, KIND.beam);
+        streak(out, view, strand[i], strand[i + 1], 4 * thin, 3.7 * thin, [0.86, 0.94, 1], bright, KIND.ribbon);
       }
       // The cloud it falls from is lit from inside.
       if (!fork) for (const [k, size] of [[4, 190], [15, 50]]) billboard(out, view, strand[k], size, [0.12, 0.26, 0.7], 0.26 * bright, KIND.glow);

@@ -1,6 +1,8 @@
 // The two things every screen shares: a button that knows when the pointer is over it, and a medal.
 import { INK, LIT, inkText } from './instruments-that-look-flown.js';
 
+const inside = (px, py, { x, y, w, h }) => px >= x && px <= x + w && py >= y && py <= y + h;
+
 /** Buttons drawn this frame, so a click can find the one under it. */
 export function createButtons() {
   let list = [];
@@ -11,12 +13,12 @@ export function createButtons() {
     add(x, y, w, h, action) {
       list.push({ x, y, w, h, action });
     },
-    at: (x, y) => [...list].reverse().find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)?.action ?? null,
+    at: (x, y) => [...list].reverse().find((b) => inside(x, y, b))?.action ?? null,
   };
 }
 
 export function button(g, ui, x, y, w, h, text, action, { hot = false, off = false, size = 26 } = {}) {
-  const over = ui.pointer[0] >= x && ui.pointer[0] <= x + w && ui.pointer[1] >= y && ui.pointer[1] <= y + h;
+  const over = inside(...ui.pointer, { x, y, w, h });
   g.beginPath();
   g.moveTo(x, y);
   g.lineTo(x + w - 12, y);
