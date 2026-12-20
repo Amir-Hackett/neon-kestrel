@@ -6,12 +6,15 @@ import { blocksFromRooftop, distanceHome } from './city-of-port-vesper.js';
 export const FUEL = { full: 100, idleBurn: 0.1, throttleBurn: 0.36, burnerBurn: 1.7, leakBurn: 0.22, approach: 4, bingoMargin: 13 };
 export const HULL = { full: 100, smokes: 65, grave: 40, instrumentsFail: 30 };
 
-export function createCondition(upgrades) {
+/** The jet as it leaves the hangar; `figures` are what its upgrades have made of it. */
+export function createCondition(figures) {
+  const { tank, thirst, burnerThirst, damage, holds, sink, hook, crew } = figures;
   return {
-    fuel: FUEL.full,
-    fuelMax: FUEL.full + 25 * upgrades.tanks,
+    fuel: FUEL.full * tank,
+    fuelMax: FUEL.full * tank,
+    thirst, burnerThirst, holds, sink, hook, crew,
     hull: HULL.full,
-    armour: 1 - 0.16 * upgrades.armour,
+    armour: damage,
     lastHitBy: '',
     sinceHit: 99,
     hitsTaken: 0,
@@ -22,15 +25,15 @@ export function createCondition(upgrades) {
 
 export const fuelShare = (c) => c.fuel / c.fuelMax;
 
-/** Percent of a tank each second at these settings, with what a holed tank is leaking on top. */
-export function burnRate(throttle, burner, leak = 0) {
-  return FUEL.idleBurn + throttle * FUEL.throttleBurn + (burner ? FUEL.burnerBurn : 0) + leak;
+/** Percent of a standard tank each second at these settings, with what a holed tank is leaking on top. */
+export function burnRate(throttle, burner, { thirst, burnerThirst, leak }) {
+  return (FUEL.idleBurn + throttle * FUEL.throttleBurn) * thirst + (burner ? FUEL.burnerBurn * burnerThirst : 0) + leak;
 }
 
 export function burnFuel(condition, body, dt) {
   condition.sinceHit += dt;
   if (body.burner) condition.burnerSeconds += dt;
-  condition.fuel = Math.max(0, condition.fuel - burnRate(body.throttle, body.burner, condition.leak) * dt);
+  condition.fuel = Math.max(0, condition.fuel - burnRate(body.throttle, body.burner, condition) * dt);
   condition.fuelOut = condition.fuel <= 0;
 }
 
@@ -46,15 +49,15 @@ export function takeDamage(condition, amount, source) {
 }
 
 /** Fuel needed to cruise home from here, plus a margin: below this the radio calls bingo. */
-export function fuelToGetHome(body, leak) {
+export function fuelToGetHome(body, condition) {
   const cruise = 120;
-  return (distanceHome(body.pos) * 1.25 / cruise) * burnRate(0.5, false, leak) + FUEL.bingoMargin;
+  return (distanceHome(body.pos) * 1.25 / cruise) * burnRate(0.5, false, condition) + FUEL.bingoMargin;
 }
-export const isBingo = (condition, body) => condition.fuel < fuelToGetHome(body, condition.leak);
+export const isBingo = (condition, body) => condition.fuel < fuelToGetHome(body, condition);
 
 export function refuelAndRepair(condition, dt) {
-  condition.fuel = Math.min(condition.fuelMax, condition.fuel + 42 * dt);
-  condition.hull = Math.min(HULL.full, condition.hull + 24 * dt);
+  condition.fuel = Math.min(condition.fuelMax, condition.fuel + 42 * condition.crew * dt);
+  condition.hull = Math.min(HULL.full, condition.hull + 24 * condition.crew * dt);
   condition.fuelOut = false;
 }
 export const isServiced = (c) => c.fuel >= c.fuelMax && c.hull >= HULL.full;
@@ -64,7 +67,7 @@ export const landingWorth = (condition) => 200 + Math.round(fuelShare(condition)
 
 /** Once round the circuit and back onto the approach, as flown: so many metres, at this pace and throttle. */
 const CIRCUIT = { metres: 5200, speed: 118, throttle: 0.55 };
-export const goAroundCost = (condition) => (CIRCUIT.metres / CIRCUIT.speed) * burnRate(CIRCUIT.throttle, false, condition.leak);
+export const goAroundCost = (condition) => (CIRCUIT.metres / CIRCUIT.speed) * burnRate(CIRCUIT.throttle, false, condition);
 /** How many more tries at the strip the tanks hold after this one. */
 export const passesLeft = (condition) => Math.floor(condition.fuel / goAroundCost(condition));
 
@@ -78,7 +81,7 @@ export function landingChoice(condition) {
 /** The choice in front of the pilot, in one line, before it is made. */
 export function previewDecision(condition, body, missionWon) {
   const worth = landingWorth(condition);
-  const seconds = Math.round(condition.fuel / burnRate(body.throttle, body.burner, condition.leak));
+  const seconds = Math.round(condition.fuel / burnRate(body.throttle, body.burner, condition));
   if (condition.fuelOut) return `GLIDE ${blocksFromRooftop(body.pos)} BLOCKS TO THE ROOF`;
   if (missionWon) return `LAND NOW: +${worth}, FUEL SAVED`;
   if (isBingo(condition, body)) return `LOW FUEL: LAND, OR GLIDE IN ${seconds}s`;

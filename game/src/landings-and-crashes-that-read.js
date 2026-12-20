@@ -56,14 +56,14 @@ export function pathLamps(body) {
 }
 
 /** Wheels meet the roof: is it a landing, and how good? Gear that has been hit stands a softer landing only. */
-export function judgeTouchdown(body, hardSink = LANDING.hardSink) {
+export function judgeTouchdown(body, hardSink = LANDING.hardSink, longHook = 0) {
   const sink = Math.max(0, -body.velocity[1]);
   const bank = Math.abs(bankOf(body));
   const kmh = Math.round(toKmh(body.speed));
   const facts = { sink, kmh, aside: Math.abs(body.pos[2] - STRIP.z) };
   if (!body.gearDown || body.gear < 0.8) return { ...facts, ok: false, reason: `BELLY LANDING: GEAR WAS STILL UP AT ${kmh} KM/H` };
   if (sink > hardSink) return { ...facts, ok: false, reason: `HIT THE ROOF AT ${sink.toFixed(1)} M/S SINK: ${hardSink} IS THE LIMIT` };
-  if (body.speed > LANDING.fastest + 14) return { ...facts, ok: false, reason: `TOO FAST FOR THE WIRE: ${kmh} KM/H` };
+  if (body.speed > LANDING.fastest + 14 + longHook) return { ...facts, ok: false, reason: `TOO FAST FOR THE WIRE: ${kmh} KM/H` };
   if (bank > LANDING.bank) return { ...facts, ok: false, reason: `WINGTIP FIRST: ${Math.round((bank * 180) / Math.PI)} DEGREES OF BANK` };
   const score = clamp(1 - (sink / LANDING.hardSink) * 0.45 - (facts.aside / STRIP.halfWidth) * 0.3 - clamp((body.speed - 70) / 28, 0, 1) * 0.25, 0.1, 1);
   const grade = score > 0.75 ? 'PERFECT WIRE' : score > 0.5 ? 'GOOD LANDING' : 'ROUGH LANDING';

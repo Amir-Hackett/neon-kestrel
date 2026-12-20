@@ -361,8 +361,11 @@ function drawFinal(g, world, y) {
     g.font = `34px ${TYPE.head}`;
     inkText(g, text, x + 18, y + 158 + i * 40, Math.min(i ? 30 : 38, (34 * (w - 36)) / g.measureText(text).width), TONES[tone]);
   });
+  // Of the sky's news only a gust matters here: it goes beside the lamps, where the pilot is looking.
   const news = skyNews(world);
-  if (news) inkText(g, news[0], x + 4, y + 244, 26, TONES[news[1]]);
+  if (news?.[1] !== 'bad') return;
+  g.font = `24px ${TYPE.head}`;
+  inkText(g, news[0], x + 160, y + 37, Math.min(24, (24 * (w - 230)) / g.measureText(news[0]).width), TONES.bad);
 }
 
 /** On final the rival shrinks to her name and hull: the strip needs that corner of the glass. */

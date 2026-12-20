@@ -8,10 +8,12 @@ import { fuelShare } from './fuel-and-damage-decisions.js';
 import { FLIGHT, tightestTurn, toKmh, turnDiscipline } from './throttle-and-turn-discipline.js';
 import { LANDING } from './landings-and-crashes-that-read.js';
 import { KEY_CARD } from './controls-that-answer-at-every-speed.js';
-import { UPGRADES, MOST_LEVELS, canBuy, costOf, isOpen } from './hangar-upgrades-between-missions.js';
+import { MOST_LEVELS, SHELVES, canBuy, costOf, isOpen } from './hangar-upgrades-between-missions.js';
+import { GROUPS, UPGRADES, inWords } from './upgrades-that-trade-one-figure-for-another.js';
+import { drawFitting } from './mission-board-with-map-skies-and-hangar.js';
 import { HOOK, NAME, TOTALS } from './name-hook-and-counted-totals.js';
 import { button, drawMedal } from './buttons-and-medals.js';
-import { GOALS, drawPictogram } from './pictograms-for-goals-skies-and-upgrades.js';
+import { FITTINGS, GOALS, drawPictogram } from './pictograms-for-goals-skies-and-upgrades.js';
 import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
 import { drawTotals, panel, project, wrapText } from './lock-brackets-and-rival-panel.js';
 import { drawNewspaper } from './newspaper-headlines-after-each-mission.js';
@@ -19,7 +21,7 @@ import { drawNewspaper } from './newspaper-headlines-after-each-mission.js';
 /** Where each mission is pinned to the live city. */
 export const PIN_SPOTS = {
   firstlight: [1500, 130, -1700], docks: [-520, 60, 1300], blimp: [1355, 60, -350], tram: [-95, 215, 655], mercy: [430, 180, -120],
-  deadair: LANDMARKS.mast.map((v, i) => (i === 1 ? 190 : v)), alive: [-320, 320, -620], duel: [-1980, 100, 900], hotroof: [STRIP.x - 60, STRIP.y, STRIP.z], tollkeeper: [-1750, 200, 340],
+  deadair: LANDMARKS.mast.map((v, i) => (i === 1 ? 190 : v)), alive: [-320, 320, -620], duel: [-640, 120, -160], hotroof: [STRIP.x - 60, STRIP.y, STRIP.z], tollkeeper: [-1750, 200, 340],
 };
 
 /** District names and mission pins, kept inside `room` so nothing on the glass covers them. */
@@ -89,25 +91,27 @@ export function drawTitle(g, w, viewProj, book, ui, time) {
 export function drawHangar(g, w, book, ui, selected) {
   inkText(g, 'THE ROOFTOP HANGAR', 28, 60, 50, LIT.orange);
   inkText(g, `CREDITS ${book.credits}`, 30, 100, 32, LIT.amber);
-  const x = w - 560;
-  UPGRADES.forEach((u, i) => {
-    const y = 60 + i * 86;
-    const level = book.upgrades[u.id];
-    const full = level >= MOST_LEVELS;
-    panel(g, x, y, 536, 76, i === selected ? LIT.orange : '#4b5b74');
-    inkText(g, u.name, x + 18, y + 33, 27, '#ffffff');
-    inkText(g, u.does, x + 18, y + 60, 18, LIT.cream, 'left', TYPE.body, 3);
-    for (let k = 0; k < MOST_LEVELS; k += 1) {
-      g.fillStyle = k < level ? LIT.teal : '#2d2b3a';
-      g.fillRect(x + 262 + k * 34, y + 16, 28, 18);
-      g.strokeStyle = INK;
-      g.lineWidth = 3;
-      g.strokeRect(x + 262 + k * 34, y + 16, 28, 18);
-    }
-    button(g, ui, x + 350, y + 13, 170, 50, full ? 'FITTED' : `BUY ${costOf(book, u)}`, `buy:${i}`, { off: !canBuy(book, u), hot: true, size: 24 });
+  const x = w - 640;
+  SHELVES.forEach(([group, places], row) => {
+    const y = 18 + row * 110;
+    inkText(g, GROUPS[group].name, x, y + 22, 24, GROUPS[group].colour);
+    places.forEach((i, k) => drawFitting(g, ui, i, book, x + k * 104, y + 30, 96, 70, i === selected));
   });
+  // The one that is chosen: what it gives, what it costs to carry, what it costs to buy.
+  const u = UPGRADES[selected];
+  const level = book.upgrades[u.id];
+  const y = 574;
+  panel(g, x, y, 616, 206, GROUPS[u.group].colour);
+  drawPictogram(g, FITTINGS, u.id, x + 58, y + 62, 38, GROUPS[u.group].colour);
+  inkText(g, u.name, x + 116, y + 50, 40, '#ffffff');
+  inkText(g, `LEVEL ${level} OF ${MOST_LEVELS}`, x + 116, y + 82, 24, LIT.cream);
+  const says = [...inWords(u.gives).map((t) => [t, LIT.green]), ...inWords(u.costs).map((t) => [t, LIT.amber])];
+  if (says.length === 1) says.push(['COSTS NOTHING TO CARRY', '#b9bfd0']);
+  says.forEach(([t, colour], i) => inkText(g, t, x + 20, y + 132 + i * 36, 29, colour));
+  inkText(g, 'EACH LEVEL', x + 598, y + 82, 20, '#b9bfd0', 'right');
+  button(g, ui, x + 396, y + 124, 200, 60, level >= MOST_LEVELS ? 'FITTED' : `BUY ${costOf(book, u)}`, `buy:${selected}`, { off: !canBuy(book, u), hot: true, size: 30 });
   button(g, ui, 28, 726, 230, 50, 'ESC: CITY MAP', 'map');
-  inkText(g, 'UP / DOWN AND ENTER TO BUY', 280, 760, 22, LIT.cream);
+  inkText(g, 'ARROWS, THEN ENTER TO BUY', 280, 760, 22, LIT.cream);
 }
 
 export function drawPause(g, w, ui, world) {

@@ -1,9 +1,30 @@
 // The look of Port Vesper in shader code: three flat bands of light, lit windows, streaked cloud over a
 // low sun, neon that blooms and water that mirrors it. The frame's alpha channel carries the glow.
 
+import { DISTRICTS } from './city-of-port-vesper.js';
+
 const HEAD = `#version 300 es
 precision highp float;
 `;
+
+const glslColour = (hex) => `vec3(${[1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(',')})`;
+/** On the mission board every district glows in its own colour, the one its pins wear. */
+const CHART = `
+uniform float uChart;
+const vec2 PLACES[${DISTRICTS.length}] = vec2[](${DISTRICTS.map((d) => `vec2(${d.x}.0,${d.z}.0)`).join(',')});
+const vec3 HUES[${DISTRICTS.length}] = vec3[](${DISTRICTS.map((d) => glslColour(d.colour)).join(',')});
+vec3 charted(vec3 c, vec2 p) {
+  vec3 hue = vec3(0.0);
+  float sum = 0.0;
+  for (int i = 0; i < ${DISTRICTS.length}; i++) {
+    float w = exp(-dot(p - PLACES[i], p - PLACES[i]) / 260000.0) + 1e-6;
+    hue += HUES[i] * w;
+    sum += w;
+  }
+  hue /= sum;
+  float light = dot(c, vec3(0.35, 0.45, 0.2));
+  return mix(c * 1.35, hue * (light * 1.75 + 0.07), 0.55);
+}`;
 
 /** Shared by everything: one sky and one fog, so near and far always agree. */
 const AIR = `
@@ -25,7 +46,7 @@ vec3 horizonColour(vec3 d) {
   vec3 away = mix(vec3(0.36, 0.20, 0.44), vec3(0.11, 0.09, 0.25), uNight);
   vec3 near = mix(vec3(1.0, 0.50, 0.24), vec3(0.52, 0.18, 0.40), uNight);
   // Fog and storm draw one veil over the whole horizon; lightning lights it from inside.
-  return mix(mix(away, near, pow(toSun, 2.2)), uVeil.rgb, uVeil.a) + uFlash * vec3(0.42, 0.44, 0.62);
+  return mix(mix(away, near, pow(toSun, 2.2)), uVeil.rgb, uVeil.a) + uFlash * vec3(0.10, 0.15, 0.26);
 }
 vec3 addFog(vec3 c, vec3 p, float most) {
   vec3 d = p - uEye;
@@ -70,6 +91,7 @@ void main() {
 
 export const SOLID_FRAGMENT = `${HEAD}
 ${AIR}
+${CHART}
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vColour;
@@ -92,7 +114,7 @@ vec3 bands(vec3 c, vec3 n) {
   vec3 shade = l > 0.62 ? lit : l > 0.10 ? mid : low;
   vec3 view = normalize(uEye - vWorld);
   float rim = step(0.80, 1.0 - max(dot(n, view), 0.0)) * step(0.30, dot(n, uSun));
-  shade += uFlash * vec3(0.5, 0.52, 0.7) * step(0.0, n.y + 0.3);
+  shade += uFlash * vec3(0.34, 0.5, 0.66) * step(0.0, n.y + 0.3);
   return c * shade + rim * (1.0 - uVeil.a) * mix(vec3(0.42, 0.20, 0.08), vec3(0.18, 0.08, 0.24), uNight);
 }
 
@@ -175,6 +197,12 @@ void main() {
   c.rgb = mix(c.rgb, uTint.rgb, uTint.a);
   c.a = max(c.a, uTint.a * 0.4);
   // Pirates are lit a little from within and sink into the air only as far as this sky hides them.
+  // A storm takes the warmth out of the streets; its one thick, blue veil is how it is told from fog and night.
+  if (vMaterial == 1 || vMaterial == 5 || vMaterial == 6) {
+    float cold = smoothstep(0.7, 0.9, uVeil.a) * smoothstep(1.5, 2.2, uVeil.b / max(uVeil.r, 0.01));
+    c.rgb *= mix(vec3(1.0), vec3(0.50, 0.74, 0.92), cold);
+  }
+  if (uChart > 0.0) c.rgb = charted(c.rgb, vWorld.xz);
   c.rgb *= 1.0 + uLift;
   c.rgb = addFog(c.rgb, vWorld, uLift > 0.0 ? max(0.22, uHide) : 0.94);
   c.a *= exp(-length(vWorld - uEye) * max(uHaze, 1.0) / 5200.0);
@@ -200,8 +228,8 @@ void main() {
   vec3 low = horizonColour(d);
   vec3 mid = mix(vec3(0.47, 0.20, 0.47), vec3(0.13, 0.08, 0.30), uNight);
   vec3 high = mix(vec3(0.10, 0.09, 0.29), vec3(0.025, 0.025, 0.10), uNight);
-  mid = mix(mid, uVeil.rgb * 0.8, uVeil.a) + uFlash * 0.30;
-  high = mix(high, uVeil.rgb * 0.45, uVeil.a * 0.9) + uFlash * 0.18;
+  mid = mix(mid, uVeil.rgb * 0.8, uVeil.a) + uFlash * vec3(0.05, 0.08, 0.14);
+  high = mix(high, uVeil.rgb * 0.45, uVeil.a * 0.9) + uFlash * vec3(0.03, 0.05, 0.10);
   vec3 c = mix(low, mid, smoothstep(0.0, 0.26, h));
   c = mix(c, high, smoothstep(0.16, 0.72, h));
   float glow = 0.0;
@@ -245,6 +273,7 @@ void main() {
 
 export const WATER_FRAGMENT = `${HEAD}
 ${AIR}
+uniform float uChart;
 in vec3 vWorld;
 out vec4 frag;
 void main() {
@@ -253,6 +282,8 @@ void main() {
   vec2 p = vWorld.xz;
   float chop = noise(vec2(p.x * 0.018 + uTime * 0.25, p.y * 0.10)) * 0.6 + noise(p * 0.06 - uTime * 0.35) * 0.4;
   vec3 deep = mix(vec3(0.10, 0.09, 0.24), vec3(0.03, 0.04, 0.13), uNight);
+  // The board's chart has a bluer, brighter harbour, with its chop drawn in flat strokes.
+  deep = mix(deep, vec3(0.10, 0.22, 0.46) + step(0.62, chop) * vec3(0.05, 0.10, 0.14), uChart);
   float graze = pow(1.0 - max(-d.y, 0.0), 4.0);
   vec3 c = mix(deep, horizonColour(d) * 0.92, graze);
   float lane = pow(max(dot(normalize(d.xz), normalize(uSun.xz)), 0.0), 60.0);

@@ -3,7 +3,7 @@
 // is an answer too: it always means the second one.
 import { FLIGHT, MAX_BANK, toKmh } from './throttle-and-turn-discipline.js';
 import { FUEL, burnRate, fuelToGetHome } from './fuel-and-damage-decisions.js';
-import { FAILS, PARTS, howSheFlies } from './damage-by-part-and-how-it-flies.js';
+import { FAILS, PARTS, gearStands, howSheFlies } from './damage-by-part-and-how-it-flies.js';
 
 const SECONDS_TO_ANSWER = 9;
 
@@ -45,7 +45,7 @@ const ASKS = {
     const { thrust } = howSheFlies(world);
     return {
       ask: 'LANDING GEAR HIT', call: 'Gear is hit. Blow it down now, or land like a feather.',
-      rows: [`BLOW IT DOWN: ${Math.round(topSpeedAt(thrust) - topSpeedAt(thrust, 1))} KM/H SLOWER`, `LEAVE IT: TOUCH DOWN UNDER ${FAILS.gear.sink} M/S`],
+      rows: [`BLOW IT DOWN: ${Math.round(topSpeedAt(thrust) - topSpeedAt(thrust, 1))} KM/H SLOWER`, `LEAVE IT: TOUCH DOWN UNDER ${gearStands(world.condition)} M/S`],
     };
   },
   fuel: (world) => {
@@ -61,9 +61,9 @@ const ASKS = {
 export function fuelInHand(world) {
   const { condition, jet } = world;
   // The straight way back, and the approach at the end of it.
-  const wayHome = fuelToGetHome(jet, condition.leak) - FUEL.bingoMargin + FUEL.approach;
+  const wayHome = fuelToGetHome(jet, condition) - FUEL.bingoMargin + FUEL.approach;
   const left = Math.max(0, condition.fuel - wayHome);
-  return { spare: left / burnRate(Math.max(0.7, jet.throttle), false, condition.leak), homeWith: percentOfTank(world, left) };
+  return { spare: left / burnRate(Math.max(0.7, jet.throttle), false, condition), homeWith: percentOfTank(world, left) };
 }
 
 /** Ask now, or after the question already on the glass. */

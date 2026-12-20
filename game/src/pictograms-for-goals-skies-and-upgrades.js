@@ -108,6 +108,138 @@ export const GOALS = {
   },
 };
 
+/** A dart, nose toward `turn`. */
+function dart(g, x, y, size, turn) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(turn);
+  g.scale(size, size);
+  shape(g, [[0, -1], [0.2, -0.6], [0.2, 0.4], [0.55, 0.9], [-0.55, 0.9], [-0.2, 0.4], [-0.2, -0.6]]);
+  g.restore();
+}
+const bullet = (g, x, size) => shape(g, [[0, -0.9], [0.5, -0.3], [0.5, 0.9], [-0.5, 0.9], [-0.5, -0.3]].map(([px, py]) => [x + px * size, py * size]));
+const arrow = (g, x, y, size, turn) => {
+  g.save();
+  g.translate(x, y);
+  g.rotate(turn);
+  shape(g, [[0, -size], [size, size * 0.7], [-size, size * 0.7]]);
+  g.restore();
+};
+
+/** One for each hangar upgrade, by the thing that is bolted on. */
+export const FITTINGS = {
+  tanks(g) {
+    g.fillRect(-0.55, -0.5, 1.1, 1.3);
+    g.fillRect(-0.4, -0.85, 0.36, 0.3);
+    g.strokeStyle = INK;
+    line(g, [-0.3, -0.25], [0.3, 0.55]);
+    line(g, [0.3, -0.25], [-0.3, 0.55]);
+  },
+  turbines(g) {
+    hoop(g, 0, 0, 0.8);
+    for (let k = 0; k < 5; k += 1) {
+      const a = (k / 5) * TURN;
+      shape(g, [[0, 0], [Math.cos(a) * 0.66, Math.sin(a) * 0.66], [Math.cos(a + 0.62) * 0.66, Math.sin(a + 0.62) * 0.66]]);
+    }
+  },
+  lean(g) {
+    shape(g, [[0, -0.95], [0.56, 0.1], [0.5, 0.56], [0.2, 0.84], [-0.2, 0.84], [-0.5, 0.56], [-0.56, 0.1]]);
+    g.strokeStyle = INK;
+    line(g, [-0.24, 0.3], [0.24, 0.3]);
+  },
+  burner(g) {
+    shape(g, [[0.1, -1], [0.62, 0.1], [0.5, 0.65], [0, 0.95], [-0.5, 0.65], [-0.62, 0], [-0.3, -0.3], [-0.14, 0]]);
+    g.fillStyle = INK;
+    shape(g, [[0, 0.15], [0.24, 0.55], [0, 0.82], [-0.24, 0.55]]);
+  },
+  armour(g) {
+    shape(g, [[0, -0.9], [0.76, -0.58], [0.66, 0.3], [0, 0.95], [-0.66, 0.3], [-0.76, -0.58]]);
+  },
+  flaps(g) {
+    g.lineWidth = 0.26;
+    hoop(g, 0.5, 0.7, 1.0, Math.PI, Math.PI * 1.5);
+    arrow(g, 0.6, -0.3, 0.38, Math.PI / 2);
+  },
+  ailerons(g) {
+    g.fillRect(-0.9, -0.09, 1.8, 0.18);
+    disc(g, 0, 0, 0.24);
+    arrow(g, -0.7, -0.5, 0.32, 0);
+    arrow(g, 0.7, 0.5, 0.32, Math.PI);
+  },
+  spars(g) {
+    line(g, [-0.85, -0.45], [0.85, -0.45]);
+    line(g, [-0.85, 0.45], [0.85, 0.45]);
+    line(g, [-0.85, 0.45], [-0.42, -0.45], [0, 0.45], [0.42, -0.45], [0.85, 0.45]);
+  },
+  darts(g) {
+    for (const x of [-0.6, 0, 0.6]) dart(g, x, x ? 0.16 : -0.06, 0.8, 0);
+  },
+  fins(g) {
+    hoop(g, -0.7, -0.5, 1.15, 0.5, 1.6);
+    dart(g, 0.42, -0.28, 0.66, -0.3);
+  },
+  drums(g) {
+    for (const x of [-0.62, 0, 0.62]) bullet(g, x, 0.5);
+    g.fillRect(-0.9, 0.58, 1.8, 0.2);
+  },
+  heavy(g) {
+    bullet(g, 0, 0.98);
+    g.strokeStyle = INK;
+    line(g, [-0.36, 0.45], [0.36, 0.45]);
+  },
+  nets: GOALS.alive,
+  flares(g) {
+    disc(g, 0, 0, 0.3);
+    for (let k = 0; k < 8; k += 1) {
+      const a = (k / 8) * TURN;
+      line(g, [Math.cos(a) * 0.5, Math.sin(a) * 0.5], [Math.cos(a) * 0.86, Math.sin(a) * 0.86]);
+    }
+  },
+  computer(g) {
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line(g, [x * 0.75, y * 0.3], [x * 0.75, y * 0.75], [x * 0.3, y * 0.75]);
+    disc(g, 0, 0, 0.26);
+  },
+  scope(g) {
+    hoop(g, 0, 0, 0.6);
+    for (const [x, y] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) line(g, [x * 0.35, y * 0.35], [x * 0.92, y * 0.92]);
+  },
+  paint(g) {
+    path(g, [[-0.95, 0], [-0.4, -0.48], [0.4, -0.48], [0.95, 0], [0.4, 0.48], [-0.4, 0.48]]);
+    g.stroke();
+    disc(g, 0, 0, 0.24);
+    line(g, [-0.75, 0.8], [0.75, -0.8]);
+  },
+  gyro(g) {
+    hoop(g, 0, 0, 0.82);
+    g.beginPath();
+    g.ellipse(0, 0, 0.82, 0.28, -0.5, 0, TURN);
+    g.stroke();
+    disc(g, 0, 0, 0.2);
+  },
+  legs(g) {
+    line(g, [0, -0.9], [0, 0.2]);
+    line(g, [-0.5, -0.8], [0, -0.1]);
+    disc(g, 0, 0.5, 0.44);
+    g.fillStyle = INK;
+    disc(g, 0, 0.5, 0.15);
+  },
+  hook(g) {
+    g.lineWidth = 0.22;
+    line(g, [0.3, -0.9], [0.3, 0.35]);
+    hoop(g, -0.12, 0.35, 0.42, 0, Math.PI * 0.95);
+    arrow(g, -0.54, 0.2, 0.24, 0);
+  },
+  crew(g) {
+    g.lineWidth = 0.3;
+    line(g, [-0.6, 0.65], [0.28, -0.24]);
+    hoop(g, 0.46, -0.44, 0.34, -0.2, Math.PI * 1.42);
+  },
+  brakes(g) {
+    g.fillRect(-0.85, 0.62, 1.7, 0.24);
+    for (const y of [-0.55, 0.12]) arrow(g, 0, y, 0.42, Math.PI);
+  },
+};
+
 /** Draw a pictogram in one colour, `r` units from its middle to its edge. */
 export function drawPictogram(g, table, id, x, y, r, colour) {
   const draw = table[id];

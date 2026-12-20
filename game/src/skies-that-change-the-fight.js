@@ -62,24 +62,24 @@ function stepNight(world, dt) {
   if (sky.lit) sky.litSeconds += dt;
 }
 
-/** Where the bolt itself comes down: somewhere ahead of the jet, from the cloud to the city, with one fork. */
+/** Where the bolt itself comes down: on a roof close ahead, to the right, where no panel covers it. Two forks. */
 function forkedBolt(sky, jet) {
   const dice = createRandom(Math.round(sky.untilFlash * 1e4));
-  const a = Math.atan2(jet.fwd[0], -jet.fwd[2]) + dice.range(0.16, 0.25) * (dice.next() < 0.5 ? -1 : 1);
-  const far = dice.range(1500, 2100);
+  const a = Math.atan2(jet.fwd[0], -jet.fwd[2]) + dice.range(0.27, 0.35);
+  const far = dice.range(480, 640);
   const foot = [jet.pos[0] + Math.sin(a) * far, 0, jet.pos[2] - Math.cos(a) * far];
+  foot[1] = surfaceAt(foot[0], foot[2]);
   const aside = [Math.cos(a), 0, Math.sin(a)];
   const strand = (from, top, steps, wild) => {
     let off = from;
     return Array.from({ length: steps + 1 }, (_, i) => {
       if (i) off += dice.range(-wild, wild);
-      return [foot[0] + aside[0] * off, top * (1 - i / steps), foot[2] + aside[2] * off];
+      return [foot[0] + aside[0] * off, foot[1] + (top - foot[1]) * (1 - i / steps), foot[2] + aside[2] * off];
     });
   };
-  const trunk = strand(0, 1500, 13, 95);
-  const split = trunk[5];
-  const branch = strand(dot(sub(split, foot), aside), split[1], 8, 130).slice(0, 7);
-  return [trunk, branch];
+  const trunk = strand(0, foot[1] + 420, 15, 24);
+  const forkAt = (place, steps) => strand(dot(sub(trunk[place], foot), aside), trunk[place][1], steps, 36).slice(0, steps - 1);
+  return [trunk, forkAt(7, 7), forkAt(10, 5)];
 }
 
 function stepStorm(world, dt) {
@@ -104,7 +104,7 @@ function stepStorm(world, dt) {
   if (sky.blow) {
     sky.blow.age += dt;
     if (sky.blow.age > GUST.seconds) sky.blow = null;
-    else if (sky.blow.age > 0) push = GUST.push * Math.sin((Math.PI * sky.blow.age) / GUST.seconds);
+    else if (sky.blow.age > 0) push = GUST.push * world.figures.gusts * Math.sin((Math.PI * sky.blow.age) / GUST.seconds);
   }
   // On final, the hangars break the wind.
   if (jet.gearDown && distance(jet.pos, [STRIP.x, STRIP.y, STRIP.z]) < STRIP.halfLength + 900) push *= LEE;
@@ -124,10 +124,11 @@ const lightningNow = (sky) => sky.flash > 0.05;
 /** How far a dart's eye can hold a target under this sky, in metres. The airship is so hot it shows further. */
 export function lockReach(world, target = world.lock.target) {
   const { id } = world.sky;
+  const eye = world.figures.lockReach;
   const heat = target?.mount ? 1.6 : 1;
-  if (id === 'fog') return 620 * heat;
-  if (id === 'storm') return lightningNow(world.sky) ? 2400 : 800 * heat;
-  return FULL_LOCK;
+  if (id === 'fog') return 620 * heat * eye;
+  if (id === 'storm') return (lightningNow(world.sky) ? 2400 : 800 * heat) * eye;
+  return FULL_LOCK * eye;
 }
 /** Lightning shows the enemy so plainly that the lock closes at twice the pace. */
 export const lockPace = (world) => (lightningNow(world.sky) ? 2 : 1) * lockAfterFuse(world.condition);
@@ -135,10 +136,11 @@ export const lockPace = (world) => (lightningNow(world.sky) ? 2 : 1) * lockAfter
 /** Share of their usual range at which the pirates can shoot at the jet. */
 export function pirateSight(world) {
   const { id, lit } = world.sky;
-  if (id === 'night') return lit ? 1.1 : 0.5;
-  if (id === 'fog') return 0.5;
-  if (id === 'storm') return lightningNow(world.sky) ? 1.1 : 0.7;
-  return 1;
+  const shows = world.figures.seen;
+  if (id === 'night') return (lit ? 1.1 : 0.5) * shows;
+  if (id === 'fog') return 0.5 * shows;
+  if (id === 'storm') return (lightningNow(world.sky) ? 1.1 : 0.7) * shows;
+  return shows;
 }
 
 /** Lit up at night, the jet cannot shake a missile by putting a tower in between. */
@@ -154,7 +156,7 @@ export function skyNews(world) {
   if (sky.id === 'fog') {
     const goal = world.mission.marker?.(world);
     if (goal && fogHides(world, goal)) return [`GOAL IN THE FOG: HEADING ${String(Math.round(headingOf(sub(goal, jet.pos))) % 360).padStart(3, '0')}°`, 'wait'];
-    return [world.mission.unarmed ? 'FOG: FLY THE COMPASS' : 'FOG: LOCKS REACH 620 M', 'wait'];
+    return [world.mission.unarmed ? 'FOG: FLY THE COMPASS' : `FOG: LOCKS REACH ${Math.round(lockReach(world, null))} M`, 'wait'];
   }
   if (sky.id !== 'storm') return null;
   if (sky.blow) {
@@ -163,7 +165,7 @@ export function skyNews(world) {
     return [Math.abs(aside) < 0.4 ? 'GUST ALONG YOUR PATH' : `GUST FROM THE ${aside > 0 ? 'LEFT' : 'RIGHT'}`, 'bad'];
   }
   if (world.mission.unarmed) return ['STORM: WATCH FOR GUSTS', 'wait'];
-  return lightningNow(sky) ? ['LIGHTNING: LOCK THEM NOW', 'good'] : ['DARK STORM: LOCKS REACH 800 M', 'wait'];
+  return lightningNow(sky) ? ['LIGHTNING: LOCK THEM NOW', 'good'] : [`DARK STORM: LOCKS REACH ${Math.round(lockReach(world, null))} M`, 'wait'];
 }
 
 // ---- medals of their own ----

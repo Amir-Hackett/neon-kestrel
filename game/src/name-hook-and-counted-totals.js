@@ -3,7 +3,7 @@
 import { MEDAL_COUNT, SORTIES } from './missions-with-different-goals.js';
 import { ENEMY_TYPES } from './pirates-and-their-minds.js';
 import { WEAPONS } from './weapons-cannon-darts-net-flares.js';
-import { UPGRADES } from './hangar-upgrades-between-missions.js';
+import { UPGRADES } from './upgrades-that-trade-one-figure-for-another.js';
 
 export const NAME = 'NEON KESTREL';
 export const HOOK = 'THE CITY IS THE BATTLEFIELD: EVERY TOWER IS COVER, ONE ROOFTOP IS HOME';

@@ -6,6 +6,7 @@ import { createFlightState, heightToLevelOut, stepFlight, turnDiscipline } from 
 import { burnFuel, createCondition, isBingo, isServiced, landingWorth, refuelAndRepair, takeDamage } from './fuel-and-damage-decisions.js';
 import { allMended, createParts, gearStands, hitPart, howSheFlies, mendParts, stepParts } from './damage-by-part-and-how-it-flies.js';
 import { isChasing, offerChoice, stepChoices } from './choices-that-cost-fuel-or-hull.js';
+import { NO_UPGRADES, figuresWith } from './upgrades-that-trade-one-figure-for-another.js';
 import { award, createDiscipline, dropDiscipline, stepDiscipline } from './turn-discipline-that-pays.js';
 import { LANDING, catapult, findContact, judgeTouchdown, rollOut, scrapeAlong, whatCostIt } from './landings-and-crashes-that-read.js';
 import { createLoadout, skinDistance, stepWeapons } from './weapons-cannon-darts-net-flares.js';
@@ -16,18 +17,18 @@ import { beginWreck, sinceImpact, stepWreck, wreckIsOver } from './crashes-that-
 import { latestEscape, pathToTheWreck, recordFlight } from './last-seconds-and-what-would-have-saved-them.js';
 
 export const STEP = 1 / 60;
-export const NO_UPGRADES = { tanks: 0, armour: 0, turbines: 0, darts: 0, nets: 0, flares: 0, computer: 0 };
 export const IDLE_CONTROLS = { pitch: 0, bank: 0, roll: 0, yaw: 0, throttle: 0, burner: false, brake: false, fire: false, dart: false, net: false, flare: false, gear: false, cycle: false, confirm: false, skip: false, pick: 0 };
 
 const EDGE = 4300;
 
 export function createSortie({ missionId, seed = 1, upgrades = NO_UPGRADES, sky = 'clear' }) {
   const mission = missionById(missionId);
+  const figures = figuresWith(upgrades);
   const world = {
     mission, sky: createSky(skiesOver(mission).includes(sky) ? sky : 'clear', seed), seed, upgrades, random: createRandom(seed), tick: 0, time: 0, phase: 'flying',
     controls: { ...IDLE_CONTROLS },
     jet: createFlightState([STRIP.x - STRIP.halfLength, STRIP.y + 8, STRIP.z], [-1, 0, 0], 110),
-    condition: { ...createCondition(upgrades), ...createParts(seed) }, loadout: createLoadout(upgrades),
+    figures, condition: { ...createCondition(figures), ...createParts(seed) }, loadout: createLoadout(figures),
     discipline: createDiscipline(), choice: null, choicesWaiting: [], chaseUntil: 0,
     enemies: [], shots: [], missiles: [], nets: [], flares: [], wards: [], rings: [], cables: [],
     lock: { target: null, share: 0, held: false, hidden: false },
@@ -160,7 +161,7 @@ function watchTheGround(world, handling) {
 }
 
 function touchDown(world) {
-  const verdict = judgeTouchdown(world.jet, gearStands(world.condition, LANDING.hardSink));
+  const verdict = judgeTouchdown(world.jet, gearStands(world.condition, LANDING.hardSink), world.condition.hook / 3.6);
   if (!verdict.ok) return crashJet(world, verdict.reason, 'roof');
   world.landing = verdict;
   world.phase = 'deck';
@@ -234,7 +235,7 @@ function stepDeck(world, dt) {
   refuelAndRepair(condition, dt);
   mendParts(condition, dt);
   if (world.phaseTime > 1 && ((isServiced(condition) && allMended(condition)) || controls.confirm || controls.burner)) {
-    world.loadout = createLoadout(world.upgrades);
+    world.loadout = createLoadout(world.figures);
     world.tally.refuels += 1;
     world.landing = null;
     world.bingoCalled = false;

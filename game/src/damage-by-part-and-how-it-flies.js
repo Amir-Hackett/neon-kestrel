@@ -52,7 +52,7 @@ export function hitPart(world, amount, pos) {
   const [id] = odds.find(([, n]) => (pick -= n) <= 0) ?? odds[0];
   const part = condition.parts[id];
   part.wear += amount * condition.armour;
-  if (part.hurt || part.wear < PARTS[id].holds) return null;
+  if (part.hurt || part.wear < PARTS[id].holds * condition.holds) return null;
   failPart(world, id);
   return id;
 }
@@ -62,8 +62,8 @@ export function hitPart(world, amount, pos) {
  * toward its own side, a sick engine drags the nose to its side and costs thrust.
  */
 export function howSheFlies(world) {
-  const { condition, upgrades } = world;
-  const tune = { handling: handlingLeft(condition), powered: !condition.fuelOut, thrust: 1 + 0.08 * upgrades.turbines, bankPull: 0, yawPull: 0 };
+  const { condition, figures } = world;
+  const tune = { handling: handlingLeft(condition) * figures.turning, powered: !condition.fuelOut, thrust: figures.thrust, burner: figures.burner, roll: figures.roll, brake: figures.brake, bankPull: 0, yawPull: 0 };
   for (const [id, { side }] of Object.entries(PARTS)) {
     const part = condition.parts[id];
     if (!part.hurt || !side) continue;
@@ -90,7 +90,7 @@ export function stepParts(world, dt) {
 
 /** The crew on the roof mends one part every so often, the pilot's own trim and fuses undone with it. */
 export function mendParts(condition, dt) {
-  condition.mending += dt;
+  condition.mending += dt * condition.crew;
   const next = Object.entries(condition.parts).find(([, p]) => p.hurt);
   if (!next) {
     if (condition.hull >= HULL.full) for (const p of Object.values(condition.parts)) p.wear = 0;
@@ -111,4 +111,4 @@ export const lyingDial = (condition) => (condition.parts.panel.hurt && !conditio
 /** How fast the lock still builds once the sparking panel's fuse is out. */
 export const lockAfterFuse = (condition) => (condition.fused ? FAILS.panel.fusedLock : 1);
 /** The hardest sink the gear will stand. */
-export const gearStands = (condition, sound) => (condition.parts.gear.hurt ? FAILS.gear.sink : sound);
+export const gearStands = (condition, sound) => condition.sink + (condition.parts.gear.hurt ? FAILS.gear.sink : sound);

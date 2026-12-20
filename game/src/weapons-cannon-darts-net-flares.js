@@ -13,14 +13,18 @@ export const WEAPONS = {
 };
 export const LOCK = { seen: 2250, cone: 0.36, seconds: 1.25, fireFrom: 0.4, beatsFlares: 0.85 };
 
-export function createLoadout(upgrades) {
+/** What hangs under the wings; `figures` are what the hangar's upgrades have made of it. */
+export function createLoadout(figures) {
   return {
-    cannon: WEAPONS.cannon.rounds,
-    dart: WEAPONS.dart.rounds + 2 * upgrades.darts,
+    cannon: WEAPONS.cannon.rounds + figures.rounds,
+    cannonPause: 1 / (WEAPONS.cannon.perSecond * figures.rate),
+    punch: WEAPONS.cannon.damage * figures.punch,
+    dart: WEAPONS.dart.rounds + figures.darts,
+    dartTurn: WEAPONS.dart.turn * figures.fins,
     net: WEAPONS.net.rounds,
-    flare: WEAPONS.flare.rounds + 3 * upgrades.flares,
-    netReach: WEAPONS.net.reach * (1 + 0.35 * upgrades.nets),
-    lockRate: 1 + 0.3 * upgrades.computer,
+    flare: WEAPONS.flare.rounds + figures.flares,
+    netReach: WEAPONS.net.reach * figures.netReach,
+    lockRate: figures.lockSpeed,
     cannonWait: 0,
   };
 }
@@ -130,7 +134,7 @@ export function previewShot(world) {
   if (lock.share >= LOCK.beatsFlares) {
     // Rounds already on their way may finish the job before a dart could arrive.
     const inTheAir = world.shots.filter((s) => s.friendly && dot(normalize(sub(lock.target.pos, s.pos)), normalize(s.velocity)) > 0.99).length;
-    if (inTheAir && lock.target.hp <= (inTheAir + 3) * WEAPONS.cannon.damage) return ['GUNS HAVE IT: SAVE THE DART'];
+    if (inTheAir && lock.target.hp <= (inTheAir + 3) * loadout.punch) return ['GUNS HAVE IT: SAVE THE DART'];
     const end = foreseeDart(world);
     if (end === 'HIT') return ['FIRE NOW: HIT'];
     if (end === 'TOWER') return ['FIRE NOW: HITS THE TOWER'];
@@ -148,7 +152,7 @@ function fireCannon(world, dt) {
   loadout.cannonWait -= dt;
   if (!world.controls.fire || loadout.cannon <= 0) return;
   while (loadout.cannonWait <= 0 && loadout.cannon > 0) {
-    loadout.cannonWait += 1 / WEAPONS.cannon.perSecond;
+    loadout.cannonWait += loadout.cannonPause;
     loadout.cannon -= 1;
     world.tally.shotsFired += 1;
     let aim = jet.fwd;
@@ -159,7 +163,7 @@ function fireCannon(world, dt) {
     }
     const wobble = [world.random.range(-1, 1), world.random.range(-1, 1), world.random.range(-1, 1)];
     aim = normalize(along(aim, wobble, 0.004));
-    world.shots.push({ pos: muzzle, velocity: scale(aim, WEAPONS.cannon.speed), life: WEAPONS.cannon.life, damage: WEAPONS.cannon.damage, friendly: true });
+    world.shots.push({ pos: muzzle, velocity: scale(aim, WEAPONS.cannon.speed), life: WEAPONS.cannon.life, damage: loadout.punch, friendly: true });
     world.emit('cannon', { pos: muzzle });
   }
 }
@@ -285,7 +289,7 @@ export function flyMissile(m, target, dt) {
   m.speed = Math.min(m.top, m.speed + 190 * dt);
   if (target) {
     const want = normalize(sub(leadPoint(m.pos, target, m.speed), m.pos));
-    m.fwd = normalize(blend(m.fwd, want, ease(WEAPONS.dart.turn * (0.45 + m.homing), dt)));
+    m.fwd = normalize(blend(m.fwd, want, ease((m.turn ?? WEAPONS.dart.turn) * (0.45 + m.homing), dt)));
   }
   m.pos = along(m.pos, m.fwd, m.speed * dt);
 }
@@ -296,7 +300,7 @@ function newDart(world) {
   return {
     pos: add(along(jet.pos, rightOf(jet), (loadout.dart % 2 ? 1 : -1) * 4), scale(jet.up, -1)),
     fwd: [...jet.fwd], up: [...jet.up], speed: jet.speed + 40, top: WEAPONS.dart.speed,
-    target: lock.target, homing: lock.share, life: WEAPONS.dart.life, damage: WEAPONS.dart.damage, friendly: true, name: 'DART',
+    target: lock.target, homing: lock.share, life: WEAPONS.dart.life, damage: WEAPONS.dart.damage, turn: loadout.dartTurn, friendly: true, name: 'DART',
   };
 }
 

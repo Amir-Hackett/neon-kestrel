@@ -25,7 +25,7 @@ export function airOf(world) {
   if (id === 'storm') {
     // A bolt flickers twice, then dies away.
     const bolt = flash > 0 ? flash * (0.65 + 0.35 * Math.cos(flash * 26)) : 0;
-    return { night: 0.75, haze: 2.1, veil: [0.17, 0.19, 0.31, 0.85], flash: bolt, hide: 0.75 * (1 - Math.min(1, flash * 3)) };
+    return { night: 0.85, haze: 1.9, veil: [0.075, 0.115, 0.2, 0.94], flash: bolt, hide: 0.75 * (1 - Math.min(1, flash * 3)) };
   }
   return { night: hour, haze: 1, veil: [0, 0, 0, 0], flash: 0, hide: 0 };
 }

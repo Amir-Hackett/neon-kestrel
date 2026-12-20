@@ -125,6 +125,7 @@ export function createRenderer(canvas, meshes, signCanvas) {
     if (u.uNight) gl.uniform1f(u.uNight, air.night);
     if (u.uTime) gl.uniform1f(u.uTime, air.time);
     if (u.uHaze) gl.uniform1f(u.uHaze, air.haze);
+    if (u.uChart) gl.uniform1f(u.uChart, air.chart);
     if (u.uVeil) gl.uniform4fv(u.uVeil, air.veil);
     if (u.uFlash) gl.uniform1f(u.uFlash, air.flash);
     if (u.uHide) gl.uniform1f(u.uHide, air.hide);
@@ -238,7 +239,7 @@ export function createRenderer(canvas, meshes, signCanvas) {
     const project = perspective(view.fov, aspect, 1, 16000);
     const look = viewMatrix(view.pos, view.fwd, view.up);
     const viewProj = multiply(project, look);
-    const air = { eye: view.pos, sun: world.sun, night: world.night, time: world.time, haze: world.haze ?? 1, veil: world.veil ?? NO_TINT, flash: world.flash ?? 0, hide: world.hide ?? 0 };
+    const air = { eye: view.pos, sun: world.sun, night: world.night, time: world.time, haze: world.haze ?? 1, chart: world.chart ?? 0, veil: world.veil ?? NO_TINT, flash: world.flash ?? 0, hide: world.hide ?? 0 };
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, scene.frame);
     gl.viewport(0, 0, size.w, size.h);

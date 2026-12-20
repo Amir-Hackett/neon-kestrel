@@ -1,18 +1,19 @@
-// The hangar: credits earned in the air buy seven upgrades, two levels each. Progress, medals and best
+// The hangar: credits earned in the air buy upgrades, two levels of each. Progress, medals and best
 // scores are kept in this browser; with storage off the game plays the same and forgets.
 import { MISSIONS, SORTIES, sortieKey } from './missions-with-different-goals.js';
 import { medalsUnder } from './skies-that-change-the-fight.js';
-import { NO_UPGRADES } from './one-sortie-from-launch-to-verdict.js';
+import { GROUPS, NO_UPGRADES, UPGRADES } from './upgrades-that-trade-one-figure-for-another.js';
 
-export const UPGRADES = [
-  { id: 'tanks', name: 'LONG TANKS', does: '+25% fuel a level', cost: 160 },
-  { id: 'armour', name: 'HARBOUR PLATE', does: '-16% damage a level', cost: 180 },
-  { id: 'turbines', name: 'HOT TURBINES', does: '+8% thrust a level', cost: 200 },
-  { id: 'darts', name: 'WIDER RAILS', does: '+2 darts a level', cost: 220 },
-  { id: 'nets', name: 'BIG NET', does: '+35% net reach a level', cost: 140 },
-  { id: 'flares', name: 'FLARE BOX', does: '+3 flares a level', cost: 120 },
-  { id: 'computer', name: 'LOCK COMPUTER', does: '+30% lock speed a level', cost: 240 },
-];
+/** The shelf, group by group: [group id, [places in UPGRADES]]. */
+export const SHELVES = Object.keys(GROUPS).map((id) => [id, UPGRADES.flatMap((u, i) => (u.group === id ? [i] : []))]);
+
+/** Walk the shelves with the arrows: along one, or to the next at the same place. */
+export function walkShelves(at, along, down) {
+  const row = SHELVES.findIndex(([, places]) => places.includes(at));
+  const place = SHELVES[row][1].indexOf(at);
+  const next = SHELVES[(row + down + SHELVES.length) % SHELVES.length][1];
+  return next[down ? Math.min(place, next.length - 1) : (place + along + next.length) % next.length];
+}
 export const MOST_LEVELS = 2;
 const KEY = 'neon-kestrel.logbook';
 const FREE_AT_FIRST = 4;

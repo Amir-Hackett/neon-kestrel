@@ -4,8 +4,9 @@
 import { districtById } from './city-of-port-vesper.js';
 import { MEDAL_COUNT, MISSIONS, skiesOver, sortieKey } from './missions-with-different-goals.js';
 import { SKIES, medalsUnder, skyCard } from './skies-that-change-the-fight.js';
-import { UPGRADES, isOpen, medalsHeld } from './hangar-upgrades-between-missions.js';
-import { GOALS, drawPictogram, drawSkyWindow } from './pictograms-for-goals-skies-and-upgrades.js';
+import { MOST_LEVELS, SHELVES, isOpen, medalsHeld } from './hangar-upgrades-between-missions.js';
+import { GROUPS, UPGRADES } from './upgrades-that-trade-one-figure-for-another.js';
+import { FITTINGS, GOALS, drawPictogram, drawSkyWindow } from './pictograms-for-goals-skies-and-upgrades.js';
 import { INK, LIT, TYPE, inkText } from './instruments-that-look-flown.js';
 import { drawTotals, panel, project, wrapText } from './lock-brackets-and-rival-panel.js';
 import { button, drawMedal } from './buttons-and-medals.js';
@@ -153,7 +154,7 @@ function drawCard(g, w, ui, book, selected, sky) {
   button(g, ui, x + 18, CARD.y + CARD.h - 66, inner, 54, open ? 'ENTER: LAUNCH' : 'WIN ANOTHER SORTIE TO OPEN', 'launch', { hot: true, off: !open, size: open ? 32 : 24 });
 }
 
-/** The hangar along the bottom: every upgrade on its shelf, alight when fitted, a pip for each level. */
+/** The hangar along the bottom: every upgrade on its shelf, group by group. */
 function drawShelf(g, w, ui, book) {
   g.fillStyle = 'rgba(13,10,22,0.94)';
   g.fillRect(0, SHELF.y, w, SHELF.h);
@@ -165,25 +166,37 @@ function drawShelf(g, w, ui, book) {
   inkText(g, String(book.credits), 108, SHELF.y + 78, 34, LIT.amber);
   button(g, ui, 18, SHELF.y + 92, 122, 44, 'H: HANGAR', 'hangar', { size: 21 });
   button(g, ui, 148, SHELF.y + 92, 112, 44, 'ESC: TITLE', 'title', { size: 21 });
-  const x0 = 280;
-  const each = (w - x0 - 14) / UPGRADES.length;
-  UPGRADES.forEach((u, i) => {
-    const x = x0 + i * each;
-    const level = book.upgrades[u.id] ?? 0;
-    g.fillStyle = level ? '#1f5f63' : '#1c1929';
-    g.fillRect(x + 4, SHELF.y + 22, each - 8, 104);
-    g.strokeStyle = level ? LIT.teal : '#4a4860';
-    g.lineWidth = level ? 4 : 2;
-    g.strokeRect(x + 4, SHELF.y + 22, each - 8, 104);
-    wrapText(g, u.name, each - 16, 19, TYPE.head).slice(0, 2).forEach((t, k) => inkText(g, t, x + each / 2, SHELF.y + 58 + k * 24, 20, level ? '#ffffff' : '#a5a6ba', 'center'));
-    for (let k = 0; k < 2; k += 1) {
-      g.beginPath();
-      g.arc(x + each / 2 + (k - 0.5) * 22, SHELF.y + 110, 7, 0, Math.PI * 2);
-      g.fillStyle = k < level ? LIT.amber : '#34314a';
-      g.fill();
-    }
-    ui.buttons.add(x + 4, SHELF.y + 22, each - 8, 104, `shelf:${i}`);
+  // Two rows of pictures, group beside group.
+  const across = SHELVES.map(([, places]) => Math.ceil(places.length / 2));
+  const gap = 14;
+  const each = (w - 280 - 12 - gap * (SHELVES.length - 1)) / across.reduce((a, b) => a + b, 0);
+  let x = 280;
+  SHELVES.forEach(([group, places], s) => {
+    inkText(g, GROUPS[group].name, x + (across[s] * each) / 2, SHELF.y + 25, 20, GROUPS[group].colour, 'center');
+    places.forEach((i, k) => drawFitting(g, ui, i, book, x + (k % across[s]) * each + 3, SHELF.y + 33 + Math.floor(k / across[s]) * 55, each - 6, 51));
+    x += across[s] * each + gap;
   });
+}
+
+/** One upgrade as a picture on a tile: in its group's full colour once fitted, with a pip for each level. */
+export function drawFitting(g, ui, index, book, x, y, wide, high, chosen = false) {
+  const u = UPGRADES[index];
+  const { colour } = GROUPS[u.group];
+  const level = book.upgrades[u.id] ?? 0;
+  g.fillStyle = level ? colour : '#1c1929';
+  g.fillRect(x, y, wide, high);
+  g.strokeStyle = chosen ? '#ffffff' : level ? INK : '#4a4860';
+  g.lineWidth = chosen ? 5 : 2;
+  g.strokeRect(x, y, wide, high);
+  const r = Math.min(high * 0.42, wide * 0.36);
+  drawPictogram(g, FITTINGS, u.id, x + wide / 2 - 8, y + high / 2, r, level ? INK : colour);
+  for (let k = 0; k < MOST_LEVELS; k += 1) {
+    g.beginPath();
+    g.arc(x + wide - 11, y + high / 2 + (0.5 - k) * 20, 6, 0, Math.PI * 2);
+    g.fillStyle = k < level ? '#ffffff' : level ? 'rgba(13,10,22,0.45)' : '#3a3752';
+    g.fill();
+  }
+  ui.buttons.add(x, y, wide, high, `shelf:${index}`);
 }
 
 export function drawMissionBoard(g, w, viewProj, spots, book, ui, selected, sky) {

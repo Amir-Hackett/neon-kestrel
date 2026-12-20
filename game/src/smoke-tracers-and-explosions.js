@@ -302,7 +302,9 @@ export function createEffects() {
       const x = (a - 0.5) * deep * 1.9;
       const y = (0.5 - ((b + time * (1.5 + c * 0.7)) % 1)) * deep * 1.3;
       const p = add(along(along(view.pos, view.fwd, deep), view.right, x), scale(view.top, y));
-      streak(out, view, p, along(p, fall, 2.2 + deep * 0.05), 0.03, 0.045 + deep * 0.0013, [0.7, 0.78, 1], 0.5, KIND.streak);
+      // One drop in five is a heavy one, long enough to be seen in a small picture.
+      const heavy = i % 5 === 0 ? 2.1 : 1;
+      streak(out, view, p, along(p, fall, (2.4 + deep * 0.06) * heavy), 0.03, (0.05 + deep * 0.0016) * heavy, [0.66, 0.82, 1], 0.6, KIND.streak);
     }
   }
 
@@ -313,9 +315,11 @@ export function createEffects() {
     bolt.forEach((strand, fork) => {
       for (let i = 0; i + 1 < strand.length; i += 1) {
         const thin = fork ? 0.55 : 1;
-        streak(out, view, strand[i], strand[i + 1], 80 * thin, 80 * thin, [0.5, 0.4, 1], 0.6 * bright, KIND.beam);
-        streak(out, view, strand[i], strand[i + 1], 17 * thin, 17 * thin, [1, 0.96, 1], bright, KIND.ribbon);
+        streak(out, view, strand[i], strand[i + 1], 13 * thin, 13 * thin, [0.16, 0.36, 1], 0.3 * bright, KIND.beam);
+        streak(out, view, strand[i], strand[i + 1], 2.5 * thin, 2.3 * thin, [0.86, 0.94, 1], bright, KIND.ribbon);
       }
+      // The cloud it falls from is lit from inside.
+      if (!fork) for (const [k, size] of [[4, 190], [15, 50]]) billboard(out, view, strand[k], size, [0.12, 0.26, 0.7], 0.26 * bright, KIND.glow);
     });
   }
 

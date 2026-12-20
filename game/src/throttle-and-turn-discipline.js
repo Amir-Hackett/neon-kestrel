@@ -11,6 +11,7 @@ export const FLIGHT = {
   cornerHigh: 136,
   topSpeed: 178,
   burnerTopSpeed: 236,
+  fastest: 310,
   thrust: 27,
   burnerThrust: 21,
   pitchRate: 1.2,
@@ -18,6 +19,7 @@ export const FLIGHT = {
   rollRate: 3.6,
   turnCost: 7.5,
   gearDrag: 3.5,
+  airBrake: 20,
   ceiling: 1500,
 };
 const DRAG = FLIGHT.thrust / (FLIGHT.topSpeed * FLIGHT.topSpeed);
@@ -84,7 +86,7 @@ export const tightestTurn = (speed, handling = 1) => speed / ((FLIGHT.bankTurnRa
 /** Share of hard turning done inside the corner band: the "turn discipline" on the results sheet. */
 export const turnDiscipline = (body) => (body.hardTurnTime < 1 ? 1 : body.cornerTurnTime / body.hardTurnTime);
 
-function commandRates(body, controls, authority, handling, dt) {
+function commandRates(body, controls, authority, { handling, roll: quick }, dt) {
   const bank = bankOf(body);
   const steep = Math.abs(body.fwd[1]) > 0.86;
   // A steering hand asks for a bank angle and the jet holds it; a raw roll key spins freely.
@@ -94,7 +96,7 @@ function commandRates(body, controls, authority, handling, dt) {
   }
   const answer = ease(9, dt);
   body.pitchRate = mix(body.pitchRate, controls.pitch * FLIGHT.pitchRate * authority * handling, answer);
-  body.rollRate = mix(body.rollRate, roll * FLIGHT.rollRate * (0.6 + 0.4 * authority) * handling, answer);
+  body.rollRate = mix(body.rollRate, roll * FLIGHT.rollRate * quick * (0.6 + 0.4 * authority) * handling, answer);
   body.yawRate = mix(body.yawRate, controls.yaw * 0.34 * handling, answer);
   return Math.sin(bank) * FLIGHT.bankTurnRate * authority * handling * (steep ? 0.3 : 1);
 }
@@ -114,8 +116,8 @@ function turnBody(body, bankTurn, dt) {
 
 /**
  * Fly one fixed step. `tune` carries what the rest of the sortie decides: handling (hull damage),
- * powered (fuel left), thrust (hangar upgrades and sick engines), and the pulls of a holed wing or a
- * dead engine, which lean on the stick until the pilot leans back.
+ * powered (fuel left), thrust, burner, roll and brake (shares of a standard jet's, changed by upgrades and
+ * sick engines), and the pulls of a holed wing or a dead engine, which lean on the stick until the pilot leans back.
  */
 export function stepFlight(body, controls, dt, tune) {
   body.throttle = clamp(body.throttle + controls.throttle * 0.75 * dt, 0, 1);
@@ -126,7 +128,7 @@ export function stepFlight(body, controls, dt, tune) {
 
   const authority = turnAuthority(body.speed);
   const hands = tune.bankPull || tune.yawPull ? { ...controls, bank: clamp(controls.bank + tune.bankPull, -1, 1), yaw: controls.yaw + tune.yawPull } : controls;
-  const bankTurn = commandRates(body, hands, authority, tune.handling, dt);
+  const bankTurn = commandRates(body, hands, authority, tune, dt);
   turnBody(body, bankTurn, dt);
 
   body.turnRate = Math.hypot(body.pitchRate, bankTurn);
@@ -136,10 +138,10 @@ export function stepFlight(body, controls, dt, tune) {
   }
 
   let push = 0;
-  if (tune.powered) push = body.throttle * FLIGHT.thrust * tune.thrust + (body.burner ? FLIGHT.burnerThrust : 0);
-  const drag = DRAG * body.speed * body.speed + (body.brake ? 20 : 0) + body.gear * FLIGHT.gearDrag;
+  if (tune.powered) push = body.throttle * FLIGHT.thrust * tune.thrust + (body.burner ? FLIGHT.burnerThrust * tune.burner : 0);
+  const drag = DRAG * body.speed * body.speed + (body.brake ? FLIGHT.airBrake * tune.brake : 0) + body.gear * FLIGHT.gearDrag;
   const turnDrag = FLIGHT.turnCost * body.turnRate * body.turnRate;
-  body.speed = clamp(body.speed + (push - drag - turnDrag - body.fwd[1] * 14) * dt, 18, 260);
+  body.speed = clamp(body.speed + (push - drag - turnDrag - body.fwd[1] * 14) * dt, 18, FLIGHT.fastest);
 
   body.stalled = body.speed < FLIGHT.stall;
   if (body.stalled) {

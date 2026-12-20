@@ -50,7 +50,7 @@ export function createChaseCamera() {
     settled = mix(settled, onFinal(jet) ? 1 : 0, ease(1.4, dt));
     const wantPos = add(along(jet.pos, jet.fwd, -back - settled * 6), scale(wantUp, CAMERA.high + settled * 1.2));
     // Looking a little under the nose lifts the jet clear of the instrument panel.
-    const wantAt = add(add(along(jet.pos, jet.fwd, CAMERA.lookAhead), scale(right, turn * 8)), scale(wantUp, -11 + settled * 4.5));
+    const wantAt = add(add(along(jet.pos, jet.fwd, CAMERA.lookAhead), scale(right, turn * 8)), scale(wantUp, -11 + settled * 8));
     if (!pos) {
       pos = wantPos;
       up = wantUp;

@@ -172,7 +172,7 @@ export function createInstruments() {
     glass(g, x, y, r, world.condition.hull, 2);
   }
   function fuelGauge(g, x, y, r, world) {
-    const home = fuelToGetHome(world.jet, world.condition.leak) / world.condition.fuelMax;
+    const home = fuelToGetHome(world.jet, world.condition) / world.condition.fuelMax;
     bezel(g, x, y, r);
     arc(g, x, y, r * 0.88, 0, clamp(home, 0.02, 1), LIT.red, r * 0.16);
     ticks(g, x, y, r, 8, ['E', '', '½', '', 'F']);

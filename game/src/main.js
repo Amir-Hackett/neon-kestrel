@@ -3,7 +3,8 @@
 //
 // ?replay=<mission id> lets the demo pilot fly a sortie through this same loop. With it, &seed=N picks
 // the sortie, &sky=clear|night|storm|fog its sky, &mood=win|burner|ditch|hard|reckless|street|water|idle|wait how it is flown, &until=S holds the replay S seconds in (P goes
-// on), &after=S holds it S seconds into a crash, and &fast=1 runs it to its results sheet at once. ?screen=map|hangar opens that screen.
+// on), &after=S holds it S seconds into a crash, and &fast=1 runs it to its results sheet at once. ?screen=map|hangar opens that screen,
+// the map with &mission=<id> and &sky= already chosen.
 import { createFlightState } from './throttle-and-turn-discipline.js';
 import { MISSIONS, medalsEarned, skiesOver } from './missions-with-different-goals.js';
 import { createInstruments } from './instruments-that-look-flown.js';
@@ -13,7 +14,8 @@ import { slowMotion, stepWreck } from './crashes-that-break-the-jet-apart.js';
 import { createControls } from './controls-that-answer-at-every-speed.js';
 import { createChaseCamera, mapCamera } from './camera-that-never-fights-the-pilot.js';
 import { createRadio } from './radio-chatter-that-matters.js';
-import { buyUpgrade, isOpen, logSortie, openLogbook, UPGRADES } from './hangar-upgrades-between-missions.js';
+import { UPGRADES } from './upgrades-that-trade-one-figure-for-another.js';
+import { buyUpgrade, isOpen, logSortie, openLogbook, walkShelves } from './hangar-upgrades-between-missions.js';
 import { HOOK, TOTALS } from './name-hook-and-counted-totals.js';
 import { createButtons } from './buttons-and-medals.js';
 import { drawMissionBoard } from './mission-board-with-map-skies-and-hangar.js';
@@ -175,8 +177,10 @@ function answerKeys() {
     else if (game.screen === 'map' && code === 'ArrowLeft') choose(-1);
     else if (game.screen === 'map' && code === 'ArrowDown') chooseSky(1);
     else if (game.screen === 'map' && code === 'ArrowUp') chooseSky(-1);
-    else if (game.screen === 'hangar' && code === 'ArrowDown') game.upgrade = (game.upgrade + 1) % UPGRADES.length;
-    else if (game.screen === 'hangar' && code === 'ArrowUp') game.upgrade = (game.upgrade + UPGRADES.length - 1) % UPGRADES.length;
+    else if (game.screen === 'hangar' && code === 'ArrowRight') game.upgrade = walkShelves(game.upgrade, 1, 0);
+    else if (game.screen === 'hangar' && code === 'ArrowLeft') game.upgrade = walkShelves(game.upgrade, -1, 0);
+    else if (game.screen === 'hangar' && code === 'ArrowDown') game.upgrade = walkShelves(game.upgrade, 0, 1);
+    else if (game.screen === 'hangar' && code === 'ArrowUp') game.upgrade = walkShelves(game.upgrade, 0, -1);
     else if (game.screen === 'hangar' && code === 'Enter') buyUpgrade(book, UPGRADES[game.upgrade]);
     else act(KEYS[game.screen]?.[code]);
   }
@@ -211,7 +215,7 @@ function composeScene() {
   const view = title ? mapCamera(t, [-690, 0, -500], 0.58, 1450) : mapCamera(t, [760, 0, -60], 1.34);
   const items = [];
   if (title) placeKestrel(items, showpiece(view, t), { time: t, ink: 3.4 });
-  return { view, time: t, night: 0, sun: sunAt(0), haze: 0.2, items, smoke: [], glow: [], hurt: 0 };
+  return { view, time: t, night: 0, sun: sunAt(0), haze: 0.2, chart: title ? 0 : 1, items, smoke: [], glow: [], hurt: 0 };
 }
 
 function fitWindow() {
@@ -281,6 +285,7 @@ function openFromAddress() {
   const screen = params.get('screen');
   if (screen === 'map' || screen === 'hangar') show(screen);
   if (screen === 'map' && params.get('sky')) game.sky = params.get('sky');
+  if (screen === 'map' && params.get('mission')) pickMission(Math.max(0, MISSIONS.findIndex((m) => m.id === params.get('mission'))));
   if (!replay) return;
   const until = Number(params.get('until')) || 0;
   const after = Number(params.get('after')) || 0;
