@@ -38,8 +38,8 @@ export function drawHurtJet(g, x, y, r, condition, time) {
   }
 }
 
-const CHOICE = { x: 14, w: 352 };
-export const CHOICE_HIGH = 142;
+const CHOICE = { x: 14, w: 404 };
+export const CHOICE_HIGH = 160;
 
 /** The question, its two answers on their keys, and the time left to give one. */
 export function drawChoice(g, choice, time, y) {
@@ -55,14 +55,14 @@ export function drawChoice(g, choice, time, y) {
     g.font = `${most}px ${TYPE.head}`;
     return Math.min(most, (most * room) / g.measureText(text).width);
   };
-  inkText(g, choice.ask, x + 14, y + 38, fit(choice.ask, 28, w - 28), LIT.amber);
+  inkText(g, choice.ask, x + 14, y + 41, fit(choice.ask, 31, w - 28), LIT.amber);
   choice.rows.forEach((text, i) => {
-    const top = y + 50 + i * 44;
+    const top = y + 55 + i * 50;
     const colour = i ? LIT.teal : LIT.orange;
     g.fillStyle = colour;
-    g.fillRect(x + 12, top, 34, 36);
-    inkText(g, String(i + 1), x + 29, top + 29, 28, '#ffffff', 'center');
-    inkText(g, text, x + 56, top + 28, fit(text, 27, w - 68), colour);
+    g.fillRect(x + 12, top, 38, 42);
+    inkText(g, String(i + 1), x + 31, top + 33, 32, '#ffffff', 'center');
+    inkText(g, text, x + 60, top + 32, fit(text, 32, w - 72), colour);
   });
 }
 

@@ -53,6 +53,14 @@ function flyApproach(world, c, hard = false) {
   const end = STRIP.x + side * STRIP.halfLength;
   const out = (jet.pos[0] - end) * side;
   const lined = Math.abs(jet.pos[2] - STRIP.z) < 70 + out * 0.12 && jet.fwd[0] * side < -0.5;
+  const wide = Math.abs(jet.pos[2] - STRIP.z);
+  world.thirsty = world.thirsty || isBingo(world.condition, jet);
+  if (world.thirsty && !world.goAround && !lined && wide > 320) {
+    // Thin tanks allow no second try: cut across to a gate far out on the centreline, at cruising speed.
+    // Once chosen it holds to the wire, for the tanks look fuller the nearer home is.
+    const gate = end + side * clamp(out - wide * 0.3, 900, 1800);
+    return flyAt(world, c, [gate, STRIP.y + 150, STRIP.z + Math.sign(jet.pos[2] - STRIP.z) * 200], { speed: 118 });
+  }
   if (out < 260 && out > -2 * STRIP.halfLength && !lined) world.goAround = true;
   if (out < -STRIP.halfLength * 2.2) world.goAround = true;
   if (world.goAround) {
@@ -230,7 +238,9 @@ const plans = {
       const far = distance(rival.pos, jet.pos);
       const x = run.x + clamp(rival.pos[0] - run.x, -16, 16);
       holdTarget(world, c, rival);
-      flyAt(world, c, [x, AVENUE.y + 4, jet.pos[2] + run.dir * 60], { low: true, speed: far > 190 ? 150 : 116 });
+      // A bridge tower stands at the far end: stay over it, and only then drop between the walls.
+      const open = firstBlock(jet.pos, along(jet.pos, jet.fwd, jet.speed * 1.8)) === null;
+      flyAt(world, c, [x, AVENUE.y + 4, jet.pos[2] + run.dir * 60], { low: open, speed: far > 190 ? 150 : 116 });
       shootAt(world, c, rival);
       c.fire = c.fire && (world.time + 1.5) % 2.4 < 0.45;
       return undefined;
@@ -242,7 +252,7 @@ const plans = {
       const { x, dir } = rival.run;
       const mouth = dir > 0 ? AVENUE.from : AVENUE.to;
       const short = (mouth - jet.pos[2]) * dir;
-      if (short > 120) return flyAt(world, c, [x, AVENUE.y + 30, short > 420 ? mouth - dir * 330 : mouth], { low: short < 420 && Math.abs(jet.pos[0] - x) < 60, speed: 140 });
+      if (short > 120) return flyAt(world, c, [x, AVENUE.y + 30, short > 420 ? mouth - dir * 330 : mouth], { low: short < 420 && Math.abs(jet.pos[0] - x) < 60 && firstBlock(jet.pos, along(jet.pos, jet.fwd, jet.speed * 2.4)) === null, speed: 140 });
       return hunt(world, c, rival, { overRoofs: true });
     }
     return hunt(world, c, rival);
@@ -275,10 +285,11 @@ export function demoPilot(world, mood = 'win') {
   const c = { ...IDLE_CONTROLS };
   const jet = world.jet;
   if (world.phase !== 'flying') {
-    Object.assign(world, { goingHome: false, goAround: false, approachSide: null });
+    Object.assign(world, { goingHome: false, goAround: false, approachSide: null, thirsty: false });
     return c;
   }
-  world.goingHome = world.goingHome || needsTheRooftop(world);
+  // Until Tally's fuel question is answered the fight goes on.
+  world.goingHome = world.goingHome || (world.choice?.kind !== 'fuel' && needsTheRooftop(world));
   if (mood === 'burner' || mood === 'ditch') return flyDry(world, c, mood === 'ditch');
   if (mood === 'reckless') return flyReckless(world, c);
   if (mood === 'street') return flyTooLow(world, c, [-180, 0, -1152]);
@@ -297,7 +308,8 @@ export function demoPilot(world, mood = 'win') {
     world.lastFlare = world.time;
   }
   if (world.mustLand && world.mission.id === 'hotroof') fightOnTheWayIn(world, c);
-  if (world.choice && world.time - world.choice.at > 1.6) c.pick = answerTally(world);
+  // Home or one more pass takes longer to settle than a fire does.
+  if (world.choice && world.time - world.choice.at > (world.choice.kind === 'fuel' ? 2.6 : 1.6)) c.pick = answerTally(world);
   keepOffTheirPaint(world, c);
   leanBack(world, c);
   return c;
@@ -325,9 +337,11 @@ function keepOffTheirPaint(world, c) {
     const closing = sub(going, velocityOf(e) ?? [0, 0, 0]);
     const apart = sub(e.pos, jet.pos);
     // The airship's flanks are flown along on purpose, so only a hull dead ahead counts.
-    const t = ship ? 0.9 : clamp(dot(apart, closing) / (dot(closing, closing) || 1), 0, 1.7);
-    const then = skinDistance({ ...e, pos: along(e.pos, velocityOf(e) ?? [0, 0, 0], t) }, along(jet.pos, going, t));
-    if (then > (ship ? 8 : 12)) continue;
+    // In the duel she only hangs there, so there she is simply something to stay well over.
+    const parked = ship && world.mission.id === 'duel';
+    const moments = parked ? [0.4, 0.8, 1.2, 1.6, 2, 2.5] : [ship ? 0.9 : clamp(dot(apart, closing) / (dot(closing, closing) || 1), 0, 1.7)];
+    const then = Math.min(...moments.map((t) => skinDistance({ ...e, pos: along(e.pos, velocityOf(e) ?? [0, 0, 0], t) }, along(jet.pos, going, t))));
+    if (then > (parked ? 40 : ship ? 8 : 12)) continue;
     c.pitch = Math.max(c.pitch, 0.9);
     c.bank = clamp(dot(apart, rightOf(jet)) > 0 ? -0.35 : 0.35, -1, 1);
     c.fire = false;

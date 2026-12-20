@@ -7,6 +7,8 @@ import { createPirate, steer } from './pirates-and-their-minds.js';
 import { AVENUE, createShrike } from './shrike-the-rival-ace.js';
 import { turnDiscipline } from './throttle-and-turn-discipline.js';
 import { fuelShare } from './fuel-and-damage-decisions.js';
+import { failPart } from './damage-by-part-and-how-it-flies.js';
+import { DISCIPLINE, creditNerve } from './turn-discipline-that-pays.js';
 import { SKIES, medalsUnder } from './skies-that-change-the-fight.js';
 
 const living = (world, type) => world.enemies.filter((e) => e.type === type && e.hp > 0);
@@ -29,6 +31,7 @@ function stepRings(world) {
   if (Math.hypot(...to) < ring.radius && through < 12) {
     ring.passed = true;
     world.award(50);
+    creditNerve(world, DISCIPLINE.ring, 'RING THREADED');
     world.emit('ring', { pos: ring.pos, left: world.rings.filter((r) => !r.passed).length });
   }
 }
@@ -234,13 +237,18 @@ export const MISSIONS = [
   },
   {
     id: 'duel', title: "SHRIKE'S CHALLENGE", district: 'glass', clock: 300, stars: 3,
-    goal: 'Chase the rival ace down the avenue, out over the Long Span, and beat her.', threats: 'Shrike: guns, missiles, flares',
+    goal: 'She jumps you on the way home, holed and nearly dry. Chase her or refuel first, then beat her.', threats: 'Shrike: guns, missiles, flares',
     coach: 'Read her panel. She says what she is about to do. Towers break her missiles.',
     medals: [won, unhurt, disciplined],
     setup(world) {
       world.rival = createShrike([AVENUE.x, AVENUE.y + 4, -1010], [0, 0, 1], { hp: 2300, maxHp: 2300, flares: 6, move: 'lead', moveLeft: 14 });
       world.enemies.push(world.rival);
       Object.assign(world.jet, { pos: [AVENUE.x, AVENUE.y + 12, -1270], fwd: [0, 0, 1], up: [0, 1, 0], speed: 124 });
+      // The last fight left its marks: the right wing is holed, and already trimmed so she flies straight.
+      failPart(world, 'wingR');
+      world.condition.parts.wingR.answer = 1;
+      world.condition.hull = 62;
+      world.condition.fuel = world.condition.fuelMax * 0.18;
       world.rings = [-620, -60, 560].map((z, i) => ({ pos: [AVENUE.x, AVENUE.y - i * 2, z], normal: headingVector(180), radius: 34, passed: false }));
       // Captain Brack has come to watch. The Tollkeeper hangs back out of the fight, over the bridge.
       world.enemies.push(createPirate('airship', [-350, 268, 1100], [-1, 0, 0.12], { lockable: false, armoured: true, route: [] }));

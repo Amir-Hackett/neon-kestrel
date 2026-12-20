@@ -230,8 +230,9 @@ export function createEffects() {
     } else if (id === 'tank') {
       if (condition.leak > 0 && Math.random() < 0.7) puff(at, add(scale(jet.velocity, 0.5), spread(3)), 0.5, 2.4, 0.8, [0.78, 0.92, 0.95], KIND.puff, 0.55);
     } else if (id.startsWith('wing')) {
-      if (Math.random() < 0.5) puff(at, add(scale(jet.velocity, 0.5), spread(2)), 0.5, 2, 0.8, [0.42, 0.38, 0.48], KIND.puff, 0.7);
-      if (Math.random() < 0.16) fling(at, add(scale(jet.velocity, 0.8), spread(16)), 0.2, 0.4, [1, 0.8, 0.35]);
+      // It keeps most of the jet's own speed, so the trail hangs behind the wing where the pilot sees it.
+      if (Math.random() < 0.7) puff(at, add(scale(jet.velocity, 0.82), spread(2)), 0.6, 2.5, 0.75, [0.2, 0.17, 0.25], KIND.puff, 0.85);
+      if (Math.random() < 0.4) fling(at, add(scale(jet.velocity, 0.88), spread(14)), 0.24, 0.45, [1, 0.72, 0.25]);
     } else if (Math.random() < 0.08) fling(at, add(scale(jet.velocity, 0.9), spread(14)), 0.18, 0.35, [1, 0.85, 0.45]);
   }
 

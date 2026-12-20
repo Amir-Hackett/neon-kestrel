@@ -239,7 +239,7 @@ function drawMarkers(g, viewProj, w, world, desk) {
     const strip = [STRIP.x, STRIP.y + 4, STRIP.z];
     const p = project(viewProj, strip, w);
     if (p && p.x > 60 && p.x < w - 60 && p.y > 60 && p.y < 640) pin(g, desk, p, `A RUNWAY AHEAD  ${distanceText(distance(strip, jet.pos))}`, LIT.green, clamp(26000 / p.far, 14, 80));
-    else if (world.phase === 'flying') drawEdgeArrow(g, w, jet, strip, LIT.green);
+    else if (world.phase === 'flying' && !world.choice) drawEdgeArrow(g, w, jet, strip, LIT.green);
     return;
   }
   const goal = world.mission.marker?.(world);
@@ -259,7 +259,7 @@ function reserveTheGlass(desk, viewProj, w, world, top, radioLine) {
   desk.block(w / 2 - 178, top - 4, 356, 82);
   if (radioLine) desk.block(10, top - 4, 388, 124);
   if (world.rival?.hp > 0) desk.block(w - 396, top - 4, 396, 146);
-  desk.block(0, top + 124, 336, 270);
+  desk.block(0, top + 124, world.choice ? 426 : 336, world.choice ? 330 : 270);
   desk.block(w - 210, 476, 210, 130);
   desk.block(0, 624, w, 176);
   const { jet } = world;
@@ -500,9 +500,11 @@ export function drawHud(g, w, world, viewProj, { instruments, radioLine, time, d
     const asked = world.phase === 'flying' && world.choice;
     if (final) {
       drawFinal(g, world, top + 114);
-      if (asked) drawChoice(g, asked, world.time, top + 372);
+      if (asked) drawChoice(g, asked, world.time, top + 340);
     } else {
-      const below = Math.max(top + MOVES_PANEL.down, drawObjective(g, world, top + 152));
+      // Against Shrike her own panel carries the goal, so a question can take the whole left side.
+      const alone = asked && world.rival?.hp > 0 && world.mission.id === 'duel';
+      const below = alone ? top + 160 : Math.max(top + MOVES_PANEL.down, drawObjective(g, world, top + 152));
       // A question outranks advice: while one is open it has the panel to itself.
       if (asked) drawChoice(g, asked, world.time, Math.min(below, 554 - CHOICE_HIGH));
       else drawNextMoves(g, world, below);

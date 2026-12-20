@@ -3,6 +3,7 @@
 import { add, along, blend, clamp, distance, distanceToSegment, dot, ease, length, normalize, scale, sub } from './vector-math.js';
 import { firstBlock } from './city-of-port-vesper.js';
 import { rightOf } from './throttle-and-turn-discipline.js';
+import { DISCIPLINE, creditNerve } from './turn-discipline-that-pays.js';
 import { lockPace, lockReach, towersHide } from './skies-that-change-the-fight.js';
 
 export const WEAPONS = {
@@ -244,6 +245,7 @@ function noticeNearMiss(world, m) {
   if (gap >= (m.nearest ?? 60) && m.nearest < 22 && !m.told) {
     m.told = true;
     world.notice = { text: `MISSED BY ${Math.max(1, Math.round(m.nearest))} M`, at: world.time, strong: true };
+    creditNerve(world, DISCIPLINE.nearMiss, 'NEAR MISS');
     world.emit('nearMiss', { pos: m.pos, metres: m.nearest });
   }
   m.nearest = Math.min(m.nearest ?? 60, gap);
