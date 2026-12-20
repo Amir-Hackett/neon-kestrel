@@ -7,9 +7,9 @@
 // the map with &mission=<id> and &sky= already chosen.
 import { createFlightState } from './throttle-and-turn-discipline.js';
 import { MISSIONS, medalsEarned, skiesOver } from './missions-with-different-goals.js';
+import { STEP, createSortie, mayLeaveTheWreck, stepSortie } from './one-sortie-from-launch-to-verdict.js';
 import { createInstruments } from './instruments-that-look-flown.js';
 import { drawHud } from './lock-brackets-and-rival-panel.js';
-import { STEP, createSortie, mayLeaveTheWreck, stepSortie } from './one-sortie-from-launch-to-verdict.js';
 import { slowMotion, stepWreck } from './crashes-that-break-the-jet-apart.js';
 import { createControls } from './controls-that-answer-at-every-speed.js';
 import { createChaseCamera, mapCamera } from './camera-that-never-fights-the-pilot.js';
